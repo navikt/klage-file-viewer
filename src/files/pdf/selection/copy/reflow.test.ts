@@ -76,6 +76,7 @@ const buildGeo = (specs: LineSpec[]): { geo: ScreenPageGeometry; range: PageSele
       fontWeight: spec.bold === true ? 700 : 400,
       italic: spec.italic === true,
       fontName: spec.fontName ?? 'Test',
+      source: 'pdf',
     });
   });
 
@@ -140,6 +141,7 @@ const columnText = (rows: ColumnSpec[][]): string => {
         fontWeight: 400,
         italic: false,
         fontName: 'Test',
+        source: 'pdf',
       });
     }
   });

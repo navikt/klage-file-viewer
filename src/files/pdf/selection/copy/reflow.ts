@@ -42,7 +42,36 @@ export interface ReflowBlock {
  * upright reading space so the same horizontal analysis applies unchanged.
  */
 export const reflowSelection = (rawText: string, geo: ScreenPageGeometry, range: PageSelectionRange): ReflowBlock[] => {
-  const textLines = splitTextLines(rawText, range.startCharIndex);
+  const groups = splitByRotation(geo);
+
+  if (groups.length < 2) {
+    return reflowLines(rawText, range.startCharIndex, geo);
+  }
+
+  return groups.flatMap(({ runs, rotation }) => {
+    const first = runs[0];
+    const last = runs.at(-1);
+
+    if (first === undefined || last === undefined) {
+      return [];
+    }
+
+    const start = Math.max(range.startCharIndex, first.charStart);
+    const end = Math.min(range.endCharIndex, last.charStart + last.glyphs.length - 1);
+
+    if (start > end) {
+      return [];
+    }
+
+    const text = rawText.slice(start - range.startCharIndex, end - range.startCharIndex + 1);
+
+    return reflowLines(text, start, { ...geo, runs, pageRotation: rotation });
+  });
+};
+
+/** Reflow text whose lines all run the same way. `rawText` starts at char `startCharIndex`. */
+const reflowLines = (rawText: string, startCharIndex: number, geo: ScreenPageGeometry): ReflowBlock[] => {
+  const textLines = splitTextLines(rawText, startCharIndex);
 
   if (textLines.length === 0) {
     return [];
@@ -96,6 +125,26 @@ export const reflowSelection = (rawText: string, geo: ScreenPageGeometry, range:
 
   return blocks;
 };
+
+interface RotationGroup {
+  runs: ScreenRun[];
+  rotation: Rotation | undefined;
+}
+
+/** Consecutive runs whose lines run the same way. */
+const splitByRotation = (geo: ScreenPageGeometry): RotationGroup[] =>
+  geo.runs.reduce<RotationGroup[]>((groups, run) => {
+    const rotation = run.rotation ?? geo.pageRotation;
+    const current = groups.at(-1);
+
+    if (current !== undefined && current.rotation === rotation) {
+      current.runs.push(run);
+    } else {
+      groups.push({ runs: [run], rotation });
+    }
+
+    return groups;
+  }, []);
 
 // A line break becomes a paragraph break when the vertical gap to the next
 // line is at least this multiple of the page's typical line gap.

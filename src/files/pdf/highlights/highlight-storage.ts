@@ -109,7 +109,8 @@ const isString = (value: unknown): value is string => typeof value === 'string';
 
 const isFiniteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 
-const isHighlightSource = (value: unknown): value is HighlightSource => value === 'pdf' || value === 'ocr';
+const isHighlightSource = (value: unknown): value is HighlightSource =>
+  value === 'pdf' || value === 'ocr' || value === 'mixed';
 
 const isNormalizedRect = (value: unknown): value is NormalizedRect =>
   isRecord(value) &&

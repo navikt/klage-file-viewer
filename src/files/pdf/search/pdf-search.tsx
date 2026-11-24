@@ -40,6 +40,11 @@ export const PdfSearch = ({
   const [matches, setMatches] = useState<SearchMatch[]>([]);
   const [caseSensitive, setCaseSensitive] = useState(false);
   const searchVersionRef = useRef(0);
+  const currentMatchRef = useRef<SearchMatch | undefined>(undefined);
+
+  useEffect(() => {
+    currentMatchRef.current = matches[currentMatchIndex];
+  }, [matches, currentMatchIndex]);
 
   // Clear highlights when component unmounts (search is closed)
   useEffect(() => {
@@ -95,7 +100,7 @@ export const PdfSearch = ({
     [documents, onHighlightsChange, onCurrentMatchIndexChange, caseSensitive],
   );
 
-  // Recalculate highlights when documents change (scale/rotation changed)
+  // Recalculate highlights when the searchable documents change, e.g. when OCR finds more words
   useEffect(() => {
     if (searchQuery.length === 0) {
       return;
@@ -113,10 +118,18 @@ export const PdfSearch = ({
 
       onHighlightsChange(highlights);
       setMatches(matches);
+
+      // Earlier matches may have been found, e.g. by OCR. Stay on the same match.
+      const currentMatch = currentMatchRef.current;
+      const newIndex = currentMatch === undefined ? -1 : matches.findIndex((match) => isSameMatch(match, currentMatch));
+
+      if (newIndex !== -1) {
+        onCurrentMatchIndexChange(newIndex);
+      }
     };
 
     void runSearch();
-  }, [documents, searchQuery, onHighlightsChange, caseSensitive]);
+  }, [documents, searchQuery, onHighlightsChange, onCurrentMatchIndexChange, caseSensitive]);
 
   const clearSearch = useCallback(() => {
     setSearchQuery('');
@@ -163,7 +176,7 @@ export const PdfSearch = ({
 
   return (
     <HStack gap="space-4" align="center" wrap={false} onKeyDown={handleKeyDown}>
-      <Tooltip content="Søk i PDF" keys={[MOD_KEY_TEXT, 'F']} placement="top" describesChild>
+      <Tooltip content="Søk i dokumenter" keys={[MOD_KEY_TEXT, 'F']} placement="top" describesChild>
         <Button
           type="button"
           size="xsmall"
@@ -171,7 +184,7 @@ export const PdfSearch = ({
           data-color={isSearchOpen ? 'accent' : 'neutral'}
           icon={<MagnifyingGlassIcon aria-hidden />}
           onClick={() => (isSearchOpen ? closeSearch() : setIsSearchOpen(true))}
-          aria-label="Søk i PDF"
+          aria-label="Søk i dokumenter"
           aria-expanded={isSearchOpen}
         />
       </Tooltip>
@@ -322,3 +335,6 @@ const getSearchStatus = (matches: SearchMatch[], currentMatchIndex: number, sear
 
   return null;
 };
+
+const isSameMatch = (a: SearchMatch, b: SearchMatch): boolean =>
+  a.pageNumber === b.pageNumber && a.rect.x === b.rect.x && a.rect.y === b.rect.y;

@@ -20,6 +20,9 @@ const LINE_BREAK = /\r\n|\r|\n/;
  * characters from glyph positions). We slice the cached `pageText`
  * synchronously when available so the clipboard `copy` event sees the text
  * immediately, and fall back to the engine only for un-cached pages.
+ *
+ * Pages with OCR text always have cached `pageText`, because their char indices
+ * do not match PDFium's. Images have no engine at all and pass `null`.
  */
 export const useCopyHandler = (
   engine: PdfEngine | null,
@@ -38,7 +41,7 @@ export const useCopyHandler = (
       return;
     }
 
-    if (engine === null || doc === null || selection === null || selection.ranges.length === 0) {
+    if (selection === null || selection.ranges.length === 0) {
       el.textContent = '';
       htmlRef.current = '';
       markdownRef.current = '';
@@ -73,7 +76,7 @@ export const useCopyHandler = (
       .map((range, index) => ({ range, index }))
       .filter(({ index }) => pageBlocks[index] === null);
 
-    if (engineJobs.length === 0) {
+    if (engineJobs.length === 0 || engine === null || doc === null) {
       commit();
     } else {
       const slices: PageTextSlice[] = engineJobs.map(({ range }) => ({

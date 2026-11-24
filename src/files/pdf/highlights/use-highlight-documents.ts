@@ -14,19 +14,25 @@ interface DocumentHighlights {
   clearHighlights: () => void;
 }
 
+interface HighlightDocumentVariant {
+  id: string | undefined;
+  format: string | undefined;
+  hasAccess: boolean;
+}
+
 /**
- * Register an accessible PDF document, even before its PDF renders.
+ * Register an accessible, highlightable document, even before it renders.
  * Pass `null` for other types. Documents without a highlights ID are left out.
  */
 export const useRegisterHighlightDocument = (
   sectionIndex: number,
   title: string,
-  pdf: { id: string | undefined; format: string | undefined; hasAccess: boolean } | null,
+  variant: HighlightDocumentVariant | null,
 ) => {
   const store = useHighlightStore();
   const enabled = useHighlightingEnabled();
-  const id = enabled && pdf?.hasAccess === true ? pdf.id : undefined;
-  const format = pdf?.format;
+  const id = enabled && variant?.hasAccess === true ? variant.id : undefined;
+  const format = variant?.format;
 
   useEffect(() => {
     if (id === undefined) {
@@ -37,7 +43,7 @@ export const useRegisterHighlightDocument = (
   }, [store, sectionIndex, title, id, format]);
 };
 
-/** Highlights of all PDF documents in the viewer, leaving out documents without highlights. */
+/** Highlights of all documents in the viewer, leaving out documents without highlights. */
 export const useHighlightDocuments = (): DocumentHighlights[] => {
   const store = useHighlightStore();
   const version = useSyncExternalStore(store.subscribe, store.getVersion);

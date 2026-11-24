@@ -1,8 +1,7 @@
-import type { PdfDocumentObject, Rotation } from '@embedpdf/models';
+import type { Rotation } from '@embedpdf/models';
 import { useEffect, useRef } from 'react';
 import { getVerticalTextBounds, glyphAt, screenToGlyph, snapToNearest } from '@/files/pdf/selection/hit-test';
 import type { ScreenPageGeometry } from '@/files/pdf/selection/types';
-import { PX_PER_PT } from '@/scale/constants';
 
 // Cache outer page element → inner content element to avoid querySelector on every pointermove.
 const innerElementCache = new WeakMap<HTMLElement, HTMLElement | null>();
@@ -26,9 +25,7 @@ interface PageInfo {
 
 interface UseDocumentPointerTrackingArgs {
   isSelecting: boolean;
-  doc: PdfDocumentObject | null;
-  scale: number;
-  rotations: Map<number, Rotation>;
+  rotations: ReadonlyMap<number, Rotation>;
   geometryRegistry: React.RefObject<Map<number, ScreenPageGeometry>>;
   /** Map of pageNumber (1-based) → registered DOM element. */
   pageElementsRef: React.RefObject<Map<number, HTMLElement>>;
@@ -46,8 +43,6 @@ interface UseDocumentPointerTrackingArgs {
  */
 export const useDocumentPointerTracking = ({
   isSelecting,
-  doc,
-  scale,
   rotations,
   geometryRegistry,
   pageElementsRef,
@@ -67,7 +62,7 @@ export const useDocumentPointerTracking = ({
   }, [onPointerUp]);
 
   useEffect(() => {
-    if (!isSelecting || doc === null) {
+    if (!isSelecting) {
       return;
     }
 
@@ -75,8 +70,6 @@ export const useDocumentPointerTracking = ({
       const result = resolvePointerToChar(
         e.clientX,
         e.clientY,
-        doc,
-        scale,
         rotations,
         geometryRegistry.current,
         pageElementsRef.current,
@@ -98,7 +91,7 @@ export const useDocumentPointerTracking = ({
       document.removeEventListener('pointermove', handlePointerMove);
       document.removeEventListener('pointerup', handlePointerUp);
     };
-  }, [isSelecting, doc, scale, rotations, geometryRegistry, pageElementsRef]);
+  }, [isSelecting, rotations, geometryRegistry, pageElementsRef]);
 };
 
 // ---------------------------------------------------------------------------
@@ -123,9 +116,7 @@ interface CharResult {
 const resolvePointerToChar = (
   clientX: number,
   clientY: number,
-  doc: PdfDocumentObject,
-  scale: number,
-  rotations: Map<number, Rotation>,
+  rotations: ReadonlyMap<number, Rotation>,
   geometryMap: Map<number, ScreenPageGeometry>,
   pageElements: Map<number, HTMLElement>,
 ): CharResult | null => {
@@ -141,12 +132,12 @@ const resolvePointerToChar = (
     const rect = pageInfo.element.getBoundingClientRect();
 
     if (clientY >= rect.top && clientY <= rect.bottom && clientX >= rect.left && clientX <= rect.right) {
-      return hitTestPage(clientX, clientY, pageInfo.pageIndex, pageInfo.element, doc, scale, rotations, geometryMap);
+      return hitTestPage(clientX, clientY, pageInfo.pageIndex, pageInfo.element, rotations, geometryMap);
     }
   }
 
   // Pointer is not directly over any page — find the nearest page boundary.
-  return resolveGapPosition(clientX, clientY, pages, doc, scale, rotations, geometryMap);
+  return resolveGapPosition(clientX, clientY, pages, rotations, geometryMap);
 };
 
 /**
@@ -182,9 +173,7 @@ const hitTestPage = (
   clientY: number,
   pageIndex: number,
   pageElement: HTMLElement,
-  doc: PdfDocumentObject,
-  scale: number,
-  rotations: Map<number, Rotation>,
+  rotations: ReadonlyMap<number, Rotation>,
   geometryMap: Map<number, ScreenPageGeometry>,
 ): CharResult | null => {
   const geo = geometryMap.get(pageIndex);
@@ -193,38 +182,20 @@ const hitTestPage = (
     return null;
   }
 
-  const page = doc.pages[pageIndex];
+  // The inner content element is laid out at the unrotated page size and turned with a CSS transform.
+  // Its layout size ignores the transform; its bounding rect accounts for scroll, centering and the transform.
+  const innerEl = getCachedInnerElement(pageElement);
 
-  if (page === undefined) {
+  if (innerEl === null) {
     return null;
   }
 
   const rotation = rotations.get(pageIndex) ?? 0;
-  const scaleFactor = (scale / 100) * PX_PER_PT;
-  const baseWidth = page.size.width * scaleFactor;
-  const baseHeight = page.size.height * scaleFactor;
-
-  // Use the inner content element's bounding rect for accurate coordinate
-  // mapping. This accounts for scroll offset, centering, and CSS transforms.
-  const innerEl = getCachedInnerElement(pageElement);
-  let sx: number;
-  let sy: number;
-
-  if (innerEl !== null) {
-    const innerRect = innerEl.getBoundingClientRect();
-    sx = clientX - innerRect.left;
-    sy = clientY - innerRect.top;
-  } else {
-    // Fallback: centering formula (may be inaccurate with horizontal scroll).
-    const pageRect = pageElement.getBoundingClientRect();
-    const swapped = rotation === 1 || rotation === 3;
-    const contentWidth = swapped ? baseHeight : baseWidth;
-    const contentHeight = swapped ? baseWidth : baseHeight;
-    const contentLeft = pageRect.left + (pageRect.width - contentWidth) / 2;
-    const contentTop = pageRect.top + (pageRect.height - contentHeight) / 2;
-    sx = clientX - contentLeft;
-    sy = clientY - contentTop;
-  }
+  const baseWidth = innerEl.offsetWidth;
+  const baseHeight = innerEl.offsetHeight;
+  const innerRect = innerEl.getBoundingClientRect();
+  const sx = clientX - innerRect.left;
+  const sy = clientY - innerRect.top;
 
   const { x, y } = screenToGlyph(sx, sy, rotation, baseWidth, baseHeight);
 
@@ -270,9 +241,7 @@ const resolveGapPosition = (
   clientX: number,
   clientY: number,
   sortedPages: PageInfo[],
-  doc: PdfDocumentObject,
-  scale: number,
-  rotations: Map<number, Rotation>,
+  rotations: ReadonlyMap<number, Rotation>,
   geometryMap: Map<number, ScreenPageGeometry>,
 ): CharResult | null => {
   const first = sortedPages[0];
@@ -330,7 +299,7 @@ const resolveGapPosition = (
     const rect = pageInfo.element.getBoundingClientRect();
 
     if (clientY >= rect.top && clientY <= rect.bottom) {
-      return hitTestPage(clientX, clientY, pageInfo.pageIndex, pageInfo.element, doc, scale, rotations, geometryMap);
+      return hitTestPage(clientX, clientY, pageInfo.pageIndex, pageInfo.element, rotations, geometryMap);
     }
   }
 

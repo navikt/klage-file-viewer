@@ -12,6 +12,7 @@ import {
 import { Box, HStack, Tag, Tooltip } from '@navikt/ds-react';
 import type { ReactNode } from 'react';
 import { DownloadButton } from '@/download-button';
+import { OcrTag } from '@/file-header/ocr-tag';
 import type { DocumentNavigation } from '@/file-header/page-navigation';
 import { PageNavigation } from '@/file-header/page-navigation';
 import { PrintButton } from '@/file-header/print-button';
@@ -19,6 +20,7 @@ import { ReloadButton } from '@/file-header/reload-button';
 import { SkjermingTag } from '@/file-header/skjerming-tag';
 import { VariantSelector } from '@/file-header/variant-selector';
 import { type ResolvedVariant, resolveVariantUrl } from '@/file-header/variant-types';
+import type { OcrStatus } from '@/files/pdf/ocr/ocr-status';
 import { withFileSize } from '@/lib/format-file-size';
 import { useMarkerUnavailable } from '@/marker-mode-context';
 import { NewTabButton } from '@/new-tab-button';
@@ -54,7 +56,8 @@ interface FileHeaderProps {
   onPrint?: () => void;
   variant?: ResolvedVariant;
   showPasswordIndicator?: boolean;
-  showOcrIndicator?: boolean;
+  ocrStatus?: OcrStatus;
+  onOcrHoverChange?: (hovered: boolean) => void;
   isLoading: boolean;
   refresh?: () => void;
   onPreviousPage?: () => void;
@@ -73,7 +76,8 @@ export const FileHeader = ({
   onPrint,
   variant,
   showPasswordIndicator,
-  showOcrIndicator,
+  ocrStatus,
+  onOcrHoverChange,
   isLoading,
   refresh,
   onPreviousPage,
@@ -124,16 +128,7 @@ export const FileHeader = ({
           </Tooltip>
         ) : null}
 
-        {showOcrIndicator === true ? (
-          <Tooltip
-            content="Teksten i dette dokumentet er hentet med tekstgjenkjenning (OCR) og kan inneholde feil"
-            maxChar={1000}
-          >
-            <Tag data-color="warning" variant="moderate" size="xsmall" className="shrink-0">
-              OCR
-            </Tag>
-          </Tooltip>
-        ) : null}
+        {ocrStatus !== undefined ? <OcrTag status={ocrStatus} onHoverChange={onOcrHoverChange} /> : null}
 
         {markerUnavailable ? (
           <Tooltip content="Markeringstusjen kan ikke brukes i dette dokumentet" maxChar={1000}>

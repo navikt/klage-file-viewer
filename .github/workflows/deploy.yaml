@@ -94,6 +94,7 @@ jobs:
           curl -fsSL -o tesseract-cdn/lang/nor.traineddata.gz "https://cdn.jsdelivr.net/npm/@tesseract.js-data/nor/4.0.0_best_int/nor.traineddata.gz"
           curl -fsSL -o tesseract-cdn/lang/eng.traineddata.gz "https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz"
           curl -fsSL -o tesseract-cdn/lang/pol.traineddata.gz "https://cdn.jsdelivr.net/npm/@tesseract.js-data/pol/4.0.0_best_int/pol.traineddata.gz"
+          curl -fsSL -o tesseract-cdn/lang/osd.traineddata.gz "https://cdn.jsdelivr.net/npm/@tesseract.js-data/osd/4.0.0_best_int/osd.traineddata.gz"
 
       - name: Upload Tesseract files to CDN
         uses: nais/deploy/actions/cdn-upload/v2@1de80da70ad26556ecdc5964a8b7ec3bbed98120 # v2

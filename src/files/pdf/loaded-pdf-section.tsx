@@ -1,4 +1,3 @@
-import type { PdfDocumentObject, PdfEngine, Rotation } from '@embedpdf/models';
 import { BodyShort, Loader, VStack } from '@navikt/ds-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFileViewerConfig } from '@/context';
@@ -7,10 +6,10 @@ import type { ResolvedVariant } from '@/file-header/variant-types';
 import { FileErrorLayout } from '@/files/file-error-layout';
 import { useFlattenedFormDocument } from '@/files/pdf/forms/use-flattened-form-document';
 import { NO_HIGHLIGHTS } from '@/files/pdf/highlights/highlight-store';
-import { type DocumentMarkerMode, getMarkerUnavailableClassName } from '@/files/pdf/highlights/marker-style';
-import { selectionToHighlights } from '@/files/pdf/highlights/selection-to-highlights';
+import { getDocumentMarkerMode, getMarkerUnavailableClassName } from '@/files/pdf/highlights/marker-style';
 import { usePersistedHighlights } from '@/files/pdf/highlights/use-persisted-highlights';
-import type { OcrWord } from '@/files/pdf/ocr/use-ocr-page';
+import { useSelectionMarkers } from '@/files/pdf/highlights/use-selection-markers';
+import { usePdfOcr } from '@/files/pdf/ocr/use-pdf-ocr';
 import { PdfPage } from '@/files/pdf/page/pdf-page';
 import { usePersistedRotations } from '@/files/pdf/page/use-persisted-rotations';
 import { useVisiblePages } from '@/files/pdf/page/use-visible-pages';
@@ -18,7 +17,9 @@ import { PasswordPrompt } from '@/files/pdf/password/password-prompt';
 import { PasswordProtectedInfoCard } from '@/files/pdf/password/password-protected-info-card';
 import { usePdfEngine } from '@/files/pdf/pdf-engine-context';
 import { PlaceholderWrapper } from '@/files/pdf/pdf-section-placeholder';
+import type { SearchableSection } from '@/files/pdf/search/search';
 import type { HighlightRect } from '@/files/pdf/search/types';
+import { CopyTarget } from '@/files/pdf/selection/copy/copy-target';
 import { useCopyHandler } from '@/files/pdf/selection/copy/use-copy-handler';
 import { useDocumentPointerTracking } from '@/files/pdf/selection/use-document-pointer-tracking';
 import { useTextSelection } from '@/files/pdf/selection/use-text-selection';
@@ -32,19 +33,13 @@ import { useToolbarHeight } from '@/toolbar-height-context';
 import type { FileEntry } from '@/types';
 import { useFileData } from '@/use-file-data';
 
-export interface PdfSectionSearchInfo {
-  engine: PdfEngine;
-  doc: PdfDocumentObject;
-  rotations: Map<number, Rotation>;
-}
-
 interface LoadedPdfSectionProps {
   file: FileEntry;
   headerVariant?: ResolvedVariant;
   scale: number;
   scrollContainerRef: React.RefObject<HTMLDivElement | null>;
   onPageCountReady: (pageCount: number) => void;
-  onSearchableReady?: (info: PdfSectionSearchInfo | null) => void;
+  onSearchableReady?: (section: SearchableSection | null) => void;
   highlightsByPage?: Map<number, HighlightRect[]>;
   currentMatchIndex?: number;
   documentNavigation?: DocumentNavigation;
@@ -63,7 +58,7 @@ export const LoadedPdfSection = ({
 }: LoadedPdfSectionProps) => {
   const { data, isCurrent, loading, fetching, error, refresh } = useFileData(file.url, file.query);
   const { engine, isLoading: engineLoading, error: engineError } = usePdfEngine();
-  const { commonPasswords } = useFileViewerConfig();
+  const { commonPasswords, ocr } = useFileViewerConfig();
   const toolbarHeight = useToolbarHeight();
 
   const { printBlob } = usePrint();
@@ -87,8 +82,23 @@ export const LoadedPdfSection = ({
   // flatten that drops a value would otherwise blank it on screen.
   const doc = useFlattenedFormDocument(engine, openedDoc, data, usedPassword);
 
+  // Visibility tracking
+  const { visiblePages, setPageElement } = useVisiblePages(scrollContainerRef, doc?.pageCount ?? 0);
+
+  const {
+    words: ocrWords,
+    textRotations,
+    status: ocrStatus,
+  } = usePdfOcr({
+    engine,
+    doc,
+    renderDoc: openedDoc,
+    visiblePages,
+    enabled: ocr,
+  });
+
   // Per-page rotation state, persisted to localStorage per file URL + page index.
-  const { rotations, handleRotate } = usePersistedRotations(file.url, doc?.pageCount ?? 0);
+  const { rotations, handleRotate } = usePersistedRotations(file.url, doc?.pageCount ?? 0, textRotations);
 
   const handlePrint = useCallback(() => {
     if (data !== null) {
@@ -101,6 +111,7 @@ export const LoadedPdfSection = ({
     selection,
     isSelecting,
     clearSelection,
+    clearPageSelection,
     handleMouseDown,
     handlePointerMove,
     handlePointerUp,
@@ -122,7 +133,7 @@ export const LoadedPdfSection = ({
   const pageElementsRef = useRef<Map<number, HTMLElement>>(new Map());
 
   // Marker highlights belong to the shown variant, so they are left out while switching variants.
-  const { markerMode, registerOcrDocument } = useMarkerMode();
+  const { markerMode } = useMarkerMode();
   const {
     highlightsByPage: markerHighlightsByPage,
     addHighlights,
@@ -130,51 +141,27 @@ export const LoadedPdfSection = ({
   } = usePersistedHighlights(isCurrent ? file.highlightsId : undefined, file.query?.format);
   const highlightable = file.highlightsId !== undefined;
   const documentMarkerMode = getDocumentMarkerMode(markerMode, highlightable);
-  const ocrWordsRegistry = useRef<Map<number, OcrWord[]>>(new Map());
 
-  // In marker mode every finished PDF text selection becomes a highlight. Documents that cannot be highlighted keep no selection.
-  useEffect(() => {
-    if (documentMarkerMode === 'off' || isSelecting || selection === null || selection.ranges.length === 0) {
-      return;
-    }
-
-    if (documentMarkerMode === 'on') {
-      addHighlights(selectionToHighlights(selection, geometryRegistry.current));
-    }
-
-    clearSelection();
-  }, [documentMarkerMode, isSelecting, selection, geometryRegistry, addHighlights, clearSelection]);
-
-  useEffect(() => {
-    if (!highlightable) {
-      return;
-    }
-
-    return registerOcrDocument({ pageElementsRef, ocrWordsRegistry, addHighlights });
-  }, [highlightable, registerOcrDocument, addHighlights]);
+  useSelectionMarkers({
+    markerMode: documentMarkerMode,
+    isSelecting,
+    selection,
+    geometryRegistry,
+    addHighlights,
+    clearSelection,
+  });
 
   // Document-level pointer tracking for cross-page selection.
   // Uses pageElementsRef (populated by handleRegisterElement below) to
   // determine which page the pointer is over during a drag.
   useDocumentPointerTracking({
     isSelecting,
-    doc,
-    scale,
     rotations,
     geometryRegistry,
     pageElementsRef,
     onPointerMove: handlePointerMove,
     onPointerUp: handlePointerUp,
   });
-
-  // Expose search info to parent whenever engine/doc/rotations change
-  useEffect(() => {
-    if (engine !== null && doc !== null) {
-      onSearchableReady?.({ engine, doc, rotations });
-    } else {
-      onSearchableReady?.(null);
-    }
-  }, [engine, doc, rotations, onSearchableReady]);
 
   // Clean up on unmount
   useEffect(() => {
@@ -183,8 +170,12 @@ export const LoadedPdfSection = ({
     };
   }, [onSearchableReady]);
 
-  // Visibility tracking
-  const { visiblePages, setPageElement } = useVisiblePages(scrollContainerRef, doc?.pageCount ?? 0);
+  const [showOcrWords, setShowOcrWords] = useState(false);
+
+  // Expose the searchable text to the parent whenever the document or its OCR words change.
+  useEffect(() => {
+    onSearchableReady?.(engine !== null && doc !== null ? { pdf: { engine, doc }, ocrWords } : null);
+  }, [engine, doc, ocrWords, onSearchableReady]);
 
   // Report page count once known
   useEffect(() => {
@@ -195,7 +186,6 @@ export const LoadedPdfSection = ({
 
   // Current page tracking via scroll
   const [currentPage, setCurrentPage] = useState<number | null>(null);
-  const [hasOcr, setHasOcr] = useState(false);
   const rafRef = useRef<number | null>(null);
 
   // Stable target tracking — mirrors the pattern in usePageNavigation.
@@ -328,8 +318,6 @@ export const LoadedPdfSection = ({
     [setPageElement],
   );
 
-  const handleOcrDetected = useCallback(() => setHasOcr(true), []);
-
   // Error state
   const displayError = error ?? (engineError !== null ? engineError.message : null) ?? docError;
 
@@ -414,7 +402,8 @@ export const LoadedPdfSection = ({
         onPrint={handlePrint}
         variant={headerVariant}
         showPasswordIndicator={usedPassword !== null}
-        showOcrIndicator={hasOcr}
+        ocrStatus={ocrStatus}
+        onOcrHoverChange={setShowOcrWords}
         isLoading={fetching}
         refresh={refresh}
         onPreviousPage={numPages > 1 ? handlePreviousPage : undefined}
@@ -426,21 +415,7 @@ export const LoadedPdfSection = ({
 
       {usedPassword !== null ? <PasswordProtectedInfoCard password={usedPassword} /> : null}
 
-      <div
-        ref={copyTargetRef}
-        aria-hidden
-        tabIndex={-1}
-        data-klage-file-viewer-copy-target
-        style={{
-          position: 'absolute',
-          top: -9999,
-          left: -9999,
-          width: 1,
-          height: 1,
-          overflow: 'hidden',
-          whiteSpace: 'pre',
-        }}
-      />
+      <CopyTarget targetRef={copyTargetRef} />
 
       <VStack
         position="relative"
@@ -468,25 +443,18 @@ export const LoadedPdfSection = ({
             selectionRange={getPageSelectionRange(pageIndex)}
             isSelecting={isSelecting}
             clearSelection={clearSelection}
+            onTextChange={clearPageSelection}
             onMouseDown={handleMouseDown}
             geometryRegistry={geometryRegistry}
             showPasswordOverlay={usedPassword !== null}
-            onOcrDetected={handleOcrDetected}
+            ocrWords={ocrWords.get(pageIndex)}
+            showOcrWords={showOcrWords}
             markerHighlights={markerHighlightsByPage.get(pageIndex) ?? NO_HIGHLIGHTS}
             markerMode={documentMarkerMode}
             onRemoveHighlight={removeHighlight}
-            ocrWordsRegistry={ocrWordsRegistry}
           />
         ))}
       </VStack>
     </>
   );
-};
-
-const getDocumentMarkerMode = (markerMode: boolean, highlightable: boolean): DocumentMarkerMode => {
-  if (!markerMode) {
-    return 'off';
-  }
-
-  return highlightable ? 'on' : 'unavailable';
 };

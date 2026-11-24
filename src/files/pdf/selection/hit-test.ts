@@ -208,13 +208,13 @@ const LINE_SPLIT_GAP_FACTOR = DEFAULT_TOLERANCE_FACTOR;
 
 /**
  * When the pointer is within a page's bounds but `glyphAt` returns -1
- * (no glyph under the pointer), snap to the nearest character boundary.
+ * (no glyph under the pointer), snap to the nearest character.
  *
  * Mirrors native browser text-selection behaviour:
- *  - **Beyond all text** → first or last character on the page
- *  - **At a line's level but outside on the cross axis** → end or start of
- *    line depending on which side
- *  - **Between lines** → boundary of the nearer line
+ *  - **Above or below all text** → the first or last line
+ *  - **Between lines** → the nearer line, split at the middle of the gap
+ *  - **Within the chosen line** → the character straight across from the
+ *    pointer, or the line's start or end when the pointer is beyond its side
  *
  * On a multi-column page several lines share the same position on the line
  * axis, and a form or table row holds several runs side by side. The segment
@@ -224,56 +224,41 @@ const LINE_SPLIT_GAP_FACTOR = DEFAULT_TOLERANCE_FACTOR;
  * For pages with inherent /Rotate 90°/270°, text lines are vertical
  * columns. The "line" and "cross" axes are swapped accordingly. When
  * the inherent rotation causes reading order to run opposite to the
- * spatial axis direction (/Rotate 90 or 180), boundary snapping accounts
- * for the reversal.
+ * spatial cross-axis direction (/Rotate 180 or 270), line start and end
+ * are swapped.
+ *
+ * Runs turned another way than the page, such as sideways OCR stamps, use
+ * their own rotation. Each orientation picks its own target line, and the
+ * line nearest the pointer wins.
  */
 export const snapToNearest = (geo: ScreenPageGeometry, x: number, y: number): number => {
-  if (geo.runs.length === 0) {
-    return -1;
-  }
-
-  const rotated = geo.pageRotation === 1 || geo.pageRotation === 3;
-  const lineCoord = rotated ? x : y;
-  const crossCoord = rotated ? y : x;
-
-  // Lines are sorted by ascending lineStart (spatial order).
-  // For /Rotate 90 and 180, spatial order is the reverse of reading order.
   const lines = collectLines(geo);
+  const rotations = [...new Set(lines.map((line) => line.rotation))];
 
-  if (lines.length === 0) {
+  const candidates = rotations.flatMap((rotation) => {
+    const { lineCoord, crossCoord } = toLineAxes(rotation, x, y);
+    const target = findTargetLine(
+      lines.filter((line) => line.rotation === rotation),
+      lineCoord,
+      crossCoord,
+    );
+
+    return target === null ? [] : [target];
+  });
+
+  const line = findNearest(candidates, (candidate) => distanceToLine(candidate, x, y));
+
+  if (line === null) {
     return -1;
   }
 
-  const firstSpatial = lines[0];
-  const lastSpatial = lines[lines.length - 1];
-
-  if (firstSpatial === undefined || lastSpatial === undefined) {
-    return -1;
-  }
-
-  // Line-axis reversed: for /Rotate 90 (1) and 180 (2), reading order
-  // runs opposite to the spatial line-axis direction.
-  const lineReversed = geo.pageRotation === 1 || geo.pageRotation === 2;
+  const rotated = isVertical(line.rotation);
+  const { crossCoord } = toLineAxes(line.rotation, x, y);
 
   // Cross-axis reversed: for /Rotate 180 (2) and 270 (3), within-line
   // reading order runs opposite to the spatial cross-axis direction.
-  const crossReversed = geo.pageRotation === 2 || geo.pageRotation === 3;
+  const crossReversed = line.rotation === 2 || line.rotation === 3;
 
-  // Pointer is below/right of all lines in the spatial sense.
-  if (lineCoord > lastSpatial.lineEnd) {
-    return lineReversed ? lastSpatial.charStart : lastSpatial.charEnd;
-  }
-
-  // Pointer is above/left of all lines in the spatial sense.
-  if (lineCoord < firstSpatial.lineStart) {
-    return lineReversed ? firstSpatial.charEnd : firstSpatial.charStart;
-  }
-
-  return snapToLine(lines, lineCoord, crossCoord, lineReversed, crossReversed) ?? lastSpatial.charEnd;
-};
-
-/** Snap to a character boundary when the pointer is within a line's extent on the line axis. */
-const snapWithinLine = (line: LineBounds, crossCoord: number, crossReversed: boolean): number => {
   if (crossCoord >= line.crossEnd) {
     return crossReversed ? line.charStart : line.charEnd;
   }
@@ -282,70 +267,116 @@ const snapWithinLine = (line: LineBounds, crossCoord: number, crossReversed: boo
     return crossReversed ? line.charEnd : line.charStart;
   }
 
-  return line.charEnd;
+  return charAcrossFrom(geo, line, crossCoord, rotated);
 };
 
-/** Snap to a character boundary when the pointer falls in the gap between two lines. */
-const snapBetweenLines = (prev: LineBounds, next: LineBounds, lineCoord: number, lineReversed: boolean): number => {
-  const gapMid = (prev.lineEnd + next.lineStart) / 2;
+interface LineAxes {
+  /** The pointer on the axis lines are stacked along (Y for horizontal text, X for vertical). */
+  lineCoord: number;
+  /** The pointer on the axis a line reads along (X for horizontal text, Y for vertical). */
+  crossCoord: number;
+}
 
-  if (lineCoord <= gapMid) {
-    return lineReversed ? prev.charStart : prev.charEnd;
-  }
+/** Whether text with this rotation runs in vertical columns. */
+const isVertical = (rotation: Rotation | undefined): boolean => rotation === 1 || rotation === 3;
 
-  return lineReversed ? next.charEnd : next.charStart;
+const toLineAxes = (rotation: Rotation | undefined, x: number, y: number): LineAxes =>
+  isVertical(rotation) ? { lineCoord: x, crossCoord: y } : { lineCoord: y, crossCoord: x };
+
+/** Distance from the pointer to the line's box, or 0 inside it. */
+const distanceToLine = (line: LineBounds, x: number, y: number): number => {
+  const { lineCoord, crossCoord } = toLineAxes(line.rotation, x, y);
+
+  return Math.hypot(
+    distanceToExtent(lineCoord, line.lineStart, line.lineEnd),
+    distanceToExtent(crossCoord, line.crossStart, line.crossEnd),
+  );
 };
 
-/** Find the character at the pointer's position within or between lines. */
-const snapToLine = (
-  lines: LineBounds[],
-  lineCoord: number,
-  crossCoord: number,
-  lineReversed: boolean,
-  crossReversed: boolean,
-): number | null => {
-  // Several lines can share the same position on the line axis — one per column
-  // on a multi-column page, or one per cell of a form or table row.
-  const atCoord = lines.filter((line) => lineCoord >= line.lineStart && lineCoord <= line.lineEnd);
-  const nearest = nearestOnCrossAxis(atCoord, crossCoord);
+/** The line beside the pointer, or else the nearer of the lines above and below it. */
+const findTargetLine = (lines: LineBounds[], lineCoord: number, crossCoord: number): LineBounds | null => {
+  const beside = lines.filter((line) => lineCoord >= line.lineStart && lineCoord <= line.lineEnd);
 
-  if (nearest !== null) {
-    return snapWithinLine(nearest, crossCoord, crossReversed);
+  if (beside.length > 0) {
+    return nearestOnCrossAxis(beside, crossCoord);
   }
 
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
+  const before = nearestRow(lines, (line) => (line.lineEnd < lineCoord ? lineCoord - line.lineEnd : null));
+  const after = nearestRow(lines, (line) => (line.lineStart > lineCoord ? line.lineStart - lineCoord : null));
+  const beforeEdge = Math.max(...before.map((line) => line.lineEnd));
+  const afterEdge = Math.min(...after.map((line) => line.lineStart));
+  const row = after.length === 0 || (before.length > 0 && lineCoord <= (beforeEdge + afterEdge) / 2) ? before : after;
 
-    if (line === undefined) {
-      continue;
-    }
+  return nearestOnCrossAxis(row, crossCoord);
+};
 
-    const nextLine = lines[i + 1];
+/**
+ * The line nearest by `distance` (`null` = not a candidate), together with the
+ * lines beside it — the other columns or cells of the same row.
+ */
+const nearestRow = (lines: LineBounds[], distance: (line: LineBounds) => number | null): LineBounds[] => {
+  const nearest = findNearest(lines, distance);
 
-    if (nextLine !== undefined && lineCoord > line.lineEnd && lineCoord < nextLine.lineStart) {
-      return snapBetweenLines(line, nextLine, lineCoord, lineReversed);
-    }
+  if (nearest === null) {
+    return [];
   }
 
-  return null;
+  return lines.filter(
+    (line) => distance(line) !== null && line.lineStart <= nearest.lineEnd && line.lineEnd >= nearest.lineStart,
+  );
+};
+
+interface LineChar {
+  glyph: ScreenRunGlyph;
+  index: number;
+}
+
+/**
+ * The character in `line` whose cross-axis extent contains `crossCoord`, or the
+ * nearest one when the pointer is between characters.
+ */
+const charAcrossFrom = (geo: ScreenPageGeometry, line: LineBounds, crossCoord: number, rotated: boolean): number => {
+  const chars: LineChar[] = geo.runs
+    .filter((run) => run.charStart >= line.charStart && run.charStart <= line.charEnd)
+    .flatMap((run) => run.glyphs.map((glyph, i) => ({ glyph, index: run.charStart + i })));
+
+  const nearest = findNearest(chars, ({ glyph }) => {
+    if (hasGlyphFlag(glyph.flags, GLYPH_FLAG_EMPTY)) {
+      return null;
+    }
+
+    return rotated
+      ? distanceToExtent(crossCoord, glyph.y, glyph.y + glyph.height)
+      : distanceToExtent(crossCoord, glyph.x, glyph.x + glyph.width);
+  });
+
+  return nearest === null ? line.charEnd : nearest.index;
 };
 
 /** The line whose cross-axis extent is nearest `crossCoord`, or `null` when there are none. */
-const nearestOnCrossAxis = (lines: LineBounds[], crossCoord: number): LineBounds | null => {
-  let nearest: LineBounds | null = null;
-  let nearestDistance = Number.POSITIVE_INFINITY;
+const nearestOnCrossAxis = (lines: LineBounds[], crossCoord: number): LineBounds | null =>
+  findNearest(lines, (line) => distanceToExtent(crossCoord, line.crossStart, line.crossEnd));
 
-  for (const line of lines) {
-    const distance = Math.max(line.crossStart - crossCoord, crossCoord - line.crossEnd, 0);
+interface Scored<T> {
+  item: T;
+  distance: number;
+}
 
-    if (distance < nearestDistance) {
-      nearest = line;
-      nearestDistance = distance;
-    }
-  }
+/** The item with the smallest `distance`, skipping items scored `null`. The first one wins ties. */
+const findNearest = <T>(items: T[], distance: (item: T) => number | null): T | null => {
+  const nearest = items.reduce<Scored<T> | null>((best, item) => {
+    const itemDistance = distance(item);
 
-  return nearest;
+    return itemDistance !== null && (best === null || itemDistance < best.distance)
+      ? { item, distance: itemDistance }
+      : best;
+  }, null);
+
+  return nearest === null ? null : nearest.item;
 };
+
+/** Distance from `coord` to the extent `[start, end]`, or 0 inside it. */
+const distanceToExtent = (coord: number, start: number, end: number): number => Math.max(start - coord, coord - end, 0);
 
 /**
  * A visual line, or one side of one: runs that share the same extent on the
@@ -363,6 +394,8 @@ interface LineBounds {
   crossEnd: number;
   charStart: number;
   charEnd: number;
+  /** Which way the line runs: the rotation of its runs. */
+  rotation: Rotation | undefined;
 }
 
 /**
@@ -372,12 +405,12 @@ interface LineBounds {
  *
  * For horizontal text (rotation 0/2): groups by Y overlap.
  * For vertical text (rotation 1/3): groups by X overlap.
+ * Each run uses its own rotation, and runs turned different ways never share a line.
  *
  * The split keeps side-by-side content apart when runs arrive in row-major
  * order — flattened forms and tables — where the cells of a row are consecutive.
  */
 const collectLines = (geo: ScreenPageGeometry): LineBounds[] => {
-  const rotated = geo.pageRotation === 1 || geo.pageRotation === 3;
   const lines: LineBounds[] = [];
   let current: LineBounds | null = null;
 
@@ -390,6 +423,8 @@ const collectLines = (geo: ScreenPageGeometry): LineBounds[] => {
       continue;
     }
 
+    const rotation = run.rotation ?? geo.pageRotation;
+    const rotated = isVertical(rotation);
     const linePos = rotated ? run.rect.x : run.rect.y;
     const lineSize = rotated ? run.rect.width : run.rect.height;
     const crossPos = rotated ? run.rect.y : run.rect.x;
@@ -404,6 +439,7 @@ const collectLines = (geo: ScreenPageGeometry): LineBounds[] => {
         crossEnd: crossPos + crossSize,
         charStart: run.charStart,
         charEnd: runCharEnd,
+        rotation,
       };
       continue;
     }
@@ -414,8 +450,13 @@ const collectLines = (geo: ScreenPageGeometry): LineBounds[] => {
     const union = Math.max(current.lineEnd, linePos + lineSize) - Math.min(current.lineStart, linePos);
     const crossGap = Math.max(crossPos - current.crossEnd, current.crossStart - (crossPos + crossSize), 0);
     const maxCrossGap = Math.max(lineSize, current.lineEnd - current.lineStart) * LINE_SPLIT_GAP_FACTOR;
+    const sameLine =
+      current.rotation === rotation &&
+      union > 0 &&
+      overlap / union >= LINE_OVERLAP_THRESHOLD &&
+      crossGap <= maxCrossGap;
 
-    if (union > 0 && overlap / union >= LINE_OVERLAP_THRESHOLD && crossGap <= maxCrossGap) {
+    if (sameLine) {
       current.lineStart = Math.min(current.lineStart, linePos);
       current.lineEnd = Math.max(current.lineEnd, linePos + lineSize);
       current.crossStart = Math.min(current.crossStart, crossPos);
@@ -430,6 +471,7 @@ const collectLines = (geo: ScreenPageGeometry): LineBounds[] => {
         crossEnd: crossPos + crossSize,
         charStart: run.charStart,
         charEnd: runCharEnd,
+        rotation,
       };
     }
   }

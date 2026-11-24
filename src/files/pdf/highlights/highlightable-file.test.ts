@@ -17,9 +17,9 @@ const variant = (filtype: FileVariant['filtype'], format: FileVariant['format'])
 });
 
 describe('isHighlightableFile', () => {
-  it('requires a highlights ID and a PDF variant', () => {
+  it('requires a highlights ID and a PDF or image variant', () => {
     expect(isHighlightableFile(file('PDF', '/a'))).toBe(true);
-    expect(isHighlightableFile(file('PNG', '/a'))).toBe(false);
+    expect(isHighlightableFile(file('PNG', '/a'))).toBe(true);
     expect(isHighlightableFile(file('PDF'))).toBe(false);
     expect(isHighlightableFile(file('XLSX', '/a'))).toBe(false);
     expect(isHighlightableFile(file('JSON', '/a'))).toBe(false);

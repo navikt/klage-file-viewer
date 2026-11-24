@@ -1,33 +1,44 @@
-import type {
-  PdfDocumentObject,
-  PdfEngine,
-  Rect,
-  Rotation,
-  SearchAllPagesResult,
-  SearchResult,
-} from '@embedpdf/models';
+import type { PdfDocumentObject, PdfEngine, Rect, SearchAllPagesResult } from '@embedpdf/models';
 import { MatchFlag } from '@embedpdf/models';
-import type { HighlightRect, PageHighlights, SearchMatch } from '@/files/pdf/search/types';
-import { PX_PER_PT } from '@/scale/constants';
+import type { NormalizedRect } from '@/files/pdf/highlights/types';
+import type { OcrWord } from '@/files/pdf/ocr/ocr-words';
+import { findOcrMatches } from '@/files/pdf/search/ocr-search';
+import type { PageHighlights, SearchMatch } from '@/files/pdf/search/types';
 
 interface ComputeHighlightsResult {
   highlights: PageHighlights[];
   matches: SearchMatch[];
 }
 
-export interface SearchableDocument {
+interface SearchablePdf {
   engine: PdfEngine;
   doc: PdfDocumentObject;
-  /** The first global page number for this document (1-based). */
-  pageNumberOffset: number;
-  scale: number;
-  /** Per-page rotation map (pageIndex → Rotation). */
-  rotations: Map<number, Rotation>;
 }
 
-interface PageGeometry {
-  scaleFactor: number;
+/** The searchable text of one file section. */
+export interface SearchableSection {
+  /** The PDF text, for PDF sections. */
+  pdf: SearchablePdf | null;
+  /** OCR words per page index. */
+  ocrWords: ReadonlyMap<number, OcrWord[]>;
 }
+
+export interface SearchableDocument extends SearchableSection {
+  /** The first global page number for this document (1-based). */
+  pageNumberOffset: number;
+}
+
+/** One match's rects, as fractions of the page. */
+type MatchRects = NormalizedRect[];
+
+/** Matches closer than this (fraction of the page height) count as being on the same line when ordering. */
+const SAME_LINE_TOLERANCE = 0.005;
+
+/** Tolerance in PDF points for merging the rects of one match into one rect per line. */
+const MERGE_TOLERANCE = 1;
+
+// Searching all pages is slow, and searches re-run whenever OCR finds more words.
+const pdfSearchCache = new WeakMap<PdfDocumentObject, Map<string, Promise<Map<number, MatchRects[]>>>>();
 
 export const computeHighlights = async (
   query: string,
@@ -40,175 +51,143 @@ export const computeHighlights = async (
 
   const highlights: PageHighlights[] = [];
   const matches: SearchMatch[] = [];
-  let globalMatchIndex = 0;
 
   for (const document of documents) {
-    const searchResult = await searchDocument(document, query, caseSensitive);
+    const pdfMatches = document.pdf === null ? NO_MATCHES : await searchPdf(document.pdf, query, caseSensitive);
+    const pageIndexes = [...new Set([...pdfMatches.keys(), ...document.ocrWords.keys()])].toSorted((a, b) => a - b);
 
-    if (searchResult === null) {
-      continue;
-    }
+    for (const pageIndex of pageIndexes) {
+      const ocrWords = document.ocrWords.get(pageIndex);
+      const pageMatches = [
+        ...(pdfMatches.get(pageIndex) ?? []),
+        ...(ocrWords === undefined ? [] : findOcrMatches(ocrWords, query, caseSensitive)),
+      ].toSorted(compareMatches);
 
-    const resultsByPage = groupResultsByPage(searchResult.results);
-    const scaleFactor = (document.scale / 100) * PX_PER_PT;
-
-    for (const [pageIndex, pageResults] of resultsByPage) {
-      const page = document.doc.pages[pageIndex];
-
-      if (page === undefined) {
+      if (pageMatches.length === 0) {
         continue;
       }
 
       const pageNumber = document.pageNumberOffset + pageIndex + 1;
-      const geometry: PageGeometry = { scaleFactor };
+      const firstMatchIndex = matches.length;
 
-      const { pageHighlights, matchCount } = processPageResults(pageResults, geometry, globalMatchIndex);
+      highlights.push({
+        pageNumber,
+        highlights: pageMatches.flatMap((rects, index) =>
+          rects.map((rect) => ({ ...rect, matchIndex: firstMatchIndex + index })),
+        ),
+      });
 
-      for (let i = 0; i < matchCount; i++) {
-        matches.push({ pageNumber, matchIndex: globalMatchIndex + i });
+      for (const [index, [rect]] of pageMatches.entries()) {
+        if (rect !== undefined) {
+          matches.push({ pageNumber, matchIndex: firstMatchIndex + index, rect });
+        }
       }
-
-      if (pageHighlights.length > 0) {
-        highlights.push({ pageNumber, highlights: mergeHighlightRects(pageHighlights) });
-      }
-
-      globalMatchIndex += matchCount;
     }
   }
 
   return { highlights, matches };
 };
 
-const searchDocument = async (
-  document: SearchableDocument,
+const NO_MATCHES: ReadonlyMap<number, MatchRects[]> = new Map();
+
+const searchPdf = (pdf: SearchablePdf, query: string, caseSensitive: boolean): Promise<Map<number, MatchRects[]>> => {
+  const cache = pdfSearchCache.get(pdf.doc) ?? new Map<string, Promise<Map<number, MatchRects[]>>>();
+  pdfSearchCache.set(pdf.doc, cache);
+
+  const key = `${caseSensitive ? 'case' : 'nocase'}:${query}`;
+  const cached = cache.get(key);
+
+  if (cached !== undefined) {
+    return cached;
+  }
+
+  const search = searchPdfPages(pdf, query, caseSensitive);
+  cache.set(key, search);
+
+  return search;
+};
+
+const searchPdfPages = async (
+  { engine, doc }: SearchablePdf,
   query: string,
   caseSensitive: boolean,
-): Promise<SearchAllPagesResult | null> => {
-  const { engine, doc } = document;
+): Promise<Map<number, MatchRects[]>> => {
   const flags = caseSensitive ? [MatchFlag.MatchCase] : [];
+  const result = await engine
+    .searchAllPages(doc, query, { flags })
+    .toPromise()
+    .catch((): SearchAllPagesResult | null => null);
 
-  try {
-    return await engine.searchAllPages(doc, query, { flags }).toPromise();
-  } catch {
-    return null;
-  }
-};
+  const matchesByPage = new Map<number, MatchRects[]>();
 
-const groupResultsByPage = (results: SearchResult[]): Map<number, SearchResult[]> => {
-  const resultsByPage = new Map<number, SearchResult[]>();
+  for (const { pageIndex, rects } of result?.results ?? []) {
+    const page = doc.pages[pageIndex];
 
-  for (const result of results) {
-    const existing = resultsByPage.get(result.pageIndex);
-
-    if (existing !== undefined) {
-      existing.push(result);
-    } else {
-      resultsByPage.set(result.pageIndex, [result]);
-    }
-  }
-
-  return resultsByPage;
-};
-
-const processPageResults = (
-  pageResults: SearchResult[],
-  geometry: PageGeometry,
-  startMatchIndex: number,
-): { pageHighlights: HighlightRect[]; matchCount: number } => {
-  const pageHighlights: HighlightRect[] = [];
-  let matchCount = 0;
-
-  for (const result of pageResults) {
-    const currentMatchIndex = startMatchIndex + matchCount;
-
-    for (const rect of result.rects) {
-      const highlight = transformRect(rect, geometry, currentMatchIndex);
-
-      if (highlight !== null) {
-        pageHighlights.push(highlight);
-      }
-    }
-
-    matchCount++;
-  }
-
-  return { pageHighlights, matchCount };
-};
-
-/**
- * Scale a rect from the engine to screen coordinates.
- *
- * The engine already returns rects in device-space (origin top-left, Y-down)
- * via `convertPagePointToDevicePoint`, so we only need to apply the scale
- * factor. User-rotation is handled by the CSS transform on the page container.
- */
-const transformRect = (rect: Rect, geometry: PageGeometry, matchIndex: number): HighlightRect | null => {
-  const { scaleFactor } = geometry;
-
-  const left = rect.origin.x * scaleFactor;
-  const top = rect.origin.y * scaleFactor;
-  const width = rect.size.width * scaleFactor;
-  const height = rect.size.height * scaleFactor;
-
-  if (width <= 0 || height <= 0) {
-    return null;
-  }
-
-  return { top, left, width, height, matchIndex };
-};
-
-/** Tolerance in pixels for considering two rects to be on the same line. */
-const POSITION_TOLERANCE = 1.5;
-
-/**
- * Merge horizontally adjacent highlight rects that are on the same line
- * into single wider rects. This reduces DOM elements and produces cleaner
- * highlights, especially for PDFs where each character gets its own rect.
- */
-const mergeHighlightRects = (rects: HighlightRect[]): HighlightRect[] => {
-  if (rects.length <= 1) {
-    return rects;
-  }
-
-  const sorted = rects.toSorted((a, b) => {
-    const topDiff = a.top - b.top;
-
-    if (Math.abs(topDiff) > POSITION_TOLERANCE) {
-      return topDiff;
-    }
-
-    return a.left - b.left;
-  });
-
-  const first = sorted[0];
-
-  if (first === undefined) {
-    return rects;
-  }
-
-  const merged: HighlightRect[] = [first];
-
-  for (let i = 1; i < sorted.length; i++) {
-    const current = sorted[i];
-    const previous = merged[merged.length - 1];
-
-    if (current === undefined || previous === undefined) {
+    if (page === undefined) {
       continue;
     }
 
-    const sameLine =
-      Math.abs(current.top - previous.top) <= POSITION_TOLERANCE &&
-      Math.abs(current.height - previous.height) <= POSITION_TOLERANCE;
+    const matchRects = mergeRects(rects.filter(hasArea)).map((rect) => ({
+      x: rect.origin.x / page.size.width,
+      y: rect.origin.y / page.size.height,
+      width: rect.size.width / page.size.width,
+      height: rect.size.height / page.size.height,
+    }));
 
-    const adjacent = current.left <= previous.left + previous.width + POSITION_TOLERANCE;
-
-    if (sameLine && adjacent) {
-      const mergedRight = Math.max(previous.left + previous.width, current.left + current.width);
-      previous.width = mergedRight - previous.left;
-    } else {
-      merged.push(current);
+    if (matchRects.length > 0) {
+      matchesByPage.set(pageIndex, [...(matchesByPage.get(pageIndex) ?? []), matchRects]);
     }
   }
 
-  return merged;
+  return matchesByPage;
 };
+
+/** Orders matches top to bottom, then left to right, so PDF text and OCR matches interleave in reading order. */
+const compareMatches = (a: MatchRects, b: MatchRects): number => {
+  const first = a[0];
+  const second = b[0];
+
+  if (first === undefined || second === undefined) {
+    return 0;
+  }
+
+  const yDiff = first.y - second.y;
+
+  return Math.abs(yDiff) > SAME_LINE_TOLERANCE ? yDiff : first.x - second.x;
+};
+
+const hasArea = (rect: Rect): boolean => rect.size.width > 0 && rect.size.height > 0;
+
+/**
+ * Merge horizontally adjacent rects on the same line into single wider rects.
+ * The engine returns rects in device space (origin top-left, Y-down), often one per character.
+ */
+const mergeRects = (rects: Rect[]): Rect[] =>
+  rects
+    .toSorted((a, b) => {
+      const yDiff = a.origin.y - b.origin.y;
+
+      return Math.abs(yDiff) > MERGE_TOLERANCE ? yDiff : a.origin.x - b.origin.x;
+    })
+    .reduce<Rect[]>((merged, rect) => {
+      const previous = merged.at(-1);
+
+      if (previous === undefined || !isSameLineNeighbour(previous, rect)) {
+        merged.push(rect);
+
+        return merged;
+      }
+
+      const right = Math.max(previous.origin.x + previous.size.width, rect.origin.x + rect.size.width);
+      merged[merged.length - 1] = {
+        origin: previous.origin,
+        size: { ...previous.size, width: right - previous.origin.x },
+      };
+
+      return merged;
+    }, []);
+
+const isSameLineNeighbour = (previous: Rect, rect: Rect): boolean =>
+  Math.abs(rect.origin.y - previous.origin.y) <= MERGE_TOLERANCE &&
+  Math.abs(rect.size.height - previous.size.height) <= MERGE_TOLERANCE &&
+  rect.origin.x <= previous.origin.x + previous.size.width + MERGE_TOLERANCE;

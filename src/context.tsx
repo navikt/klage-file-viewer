@@ -35,11 +35,18 @@ interface KlageFileViewerConfig extends Omit<Props, 'children'> {
   setSmoothScrolling: (value: boolean) => void;
   antiAliasing: boolean;
   setAntiAliasing: (value: boolean) => void;
+  ocr: boolean;
+  setOcr: (value: boolean) => void;
+  /** Turn images and scanned pages so their text is upright. Needs OCR. */
+  autoRotate: boolean;
+  setAutoRotate: (value: boolean) => void;
 }
 
 const INVERT_COLORS_STORAGE_KEY = 'klage-file-viewer/settings/invert-colors-in-dark-mode';
 const SMOOTH_SCROLLING_STORAGE_KEY = 'klage-file-viewer/settings/smooth-scrolling';
 const ANTI_ALIASING_STORAGE_KEY = 'klage-file-viewer/settings/anti-aliasing';
+const OCR_STORAGE_KEY = 'klage-file-viewer/settings/ocr';
+const AUTO_ROTATE_STORAGE_KEY = 'klage-file-viewer/settings/auto-rotate';
 
 const readInvertColorsSetting = (): boolean => {
   try {
@@ -74,6 +81,28 @@ const readAntiAliasingSetting = (): boolean => {
   return true;
 };
 
+const readOcrSetting = (): boolean => {
+  try {
+    // If not explicitly set to 'false', we treat the setting as enabled.
+    return localStorage.getItem(OCR_STORAGE_KEY) !== 'false';
+  } catch {
+    // Ignore errors (e.g. localStorage unavailable).
+  }
+
+  return true;
+};
+
+const readAutoRotateSetting = (): boolean => {
+  try {
+    // If not explicitly set to 'false', we treat the setting as enabled.
+    return localStorage.getItem(AUTO_ROTATE_STORAGE_KEY) !== 'false';
+  } catch {
+    // Ignore errors (e.g. localStorage unavailable).
+  }
+
+  return true;
+};
+
 const DEFAULT_CONFIG: KlageFileViewerConfig = {
   standalone: false,
   traceName: undefined,
@@ -84,6 +113,10 @@ const DEFAULT_CONFIG: KlageFileViewerConfig = {
   setSmoothScrolling: () => undefined,
   antiAliasing: true,
   setAntiAliasing: () => undefined,
+  ocr: true,
+  setOcr: () => undefined,
+  autoRotate: true,
+  setAutoRotate: () => undefined,
 };
 
 const FileViewerConfigContext = createContext<KlageFileViewerConfig>(DEFAULT_CONFIG);
@@ -130,6 +163,8 @@ export const FileViewerProvider = ({
   const [invertColors, setInvertColorsState] = useState<boolean>(() => readInvertColorsSetting());
   const [smoothScrolling, setSmoothScrollingState] = useState<boolean>(() => readSmoothScrollingSetting());
   const [antiAliasing, setAntiAliasingState] = useState<boolean>(() => readAntiAliasingSetting());
+  const [ocr, setOcrState] = useState<boolean>(() => readOcrSetting());
+  const [autoRotate, setAutoRotateState] = useState<boolean>(() => readAutoRotateSetting());
 
   const setInvertColors = useCallback((newValue: boolean) => {
     setInvertColorsState(newValue);
@@ -173,6 +208,34 @@ export const FileViewerProvider = ({
     }
   }, []);
 
+  const setOcr = useCallback((newValue: boolean) => {
+    setOcrState(newValue);
+
+    try {
+      localStorage.setItem(OCR_STORAGE_KEY, newValue ? 'true' : 'false');
+    } catch (error) {
+      if (error instanceof Error) {
+        console.warn('Could not save setting to localStorage', error);
+      } else {
+        console.warn('Could not save setting to localStorage');
+      }
+    }
+  }, []);
+
+  const setAutoRotate = useCallback((newValue: boolean) => {
+    setAutoRotateState(newValue);
+
+    try {
+      localStorage.setItem(AUTO_ROTATE_STORAGE_KEY, newValue ? 'true' : 'false');
+    } catch (error) {
+      if (error instanceof Error) {
+        console.warn('Could not save setting to localStorage', error);
+      } else {
+        console.warn('Could not save setting to localStorage');
+      }
+    }
+  }, []);
+
   const config = useMemo<KlageFileViewerConfig>(
     () => ({
       standalone,
@@ -188,6 +251,10 @@ export const FileViewerProvider = ({
       setSmoothScrolling,
       antiAliasing,
       setAntiAliasing,
+      ocr,
+      setOcr,
+      autoRotate,
+      setAutoRotate,
     }),
     [
       standalone,
@@ -203,6 +270,10 @@ export const FileViewerProvider = ({
       setSmoothScrolling,
       antiAliasing,
       setAntiAliasing,
+      ocr,
+      setOcr,
+      autoRotate,
+      setAutoRotate,
     ],
   );
 

@@ -1,8 +1,7 @@
-export interface HighlightRect {
-  top: number;
-  left: number;
-  width: number;
-  height: number;
+import type { NormalizedRect } from '@/files/pdf/highlights/types';
+
+/** A search match rect, as fractions (0–1) of the unrotated page. */
+export interface HighlightRect extends NormalizedRect {
   matchIndex: number;
 }
 
@@ -14,4 +13,6 @@ export interface PageHighlights {
 export interface SearchMatch {
   pageNumber: number;
   matchIndex: number;
+  /** The first rect of the match, identifying it when results are recomputed. */
+  rect: NormalizedRect;
 }

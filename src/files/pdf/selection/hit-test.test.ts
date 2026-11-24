@@ -62,6 +62,7 @@ const buildGeometry = (specs: RunSpec[]): ScreenPageGeometry => {
       fontWeight: 400,
       italic: false,
       fontName: 'Test',
+      source: 'pdf',
     };
 
     charStart += spec.text.length;
@@ -108,12 +109,25 @@ describe('snapToNearest on a multi-column page', () => {
     expect(snapToNearest(geo, x, firstRowY)).toBe(LEFT_COLUMN_CHARS + RIGHT_FIRST.length - 1);
   });
 
-  it('snaps above all text to the first character', () => {
-    expect(snapToNearest(geo, LEFT_COLUMN_X, -20)).toBe(0);
+  it('follows the pointer in the first line of the nearest column above all text', () => {
+    expect(snapToNearest(geo, LEFT_COLUMN_X + 1, -20)).toBe(0);
+    expect(snapToNearest(geo, RIGHT_COLUMN_X + 3 * GLYPH_WIDTH + 1, -20)).toBe(LEFT_COLUMN_CHARS + 3);
   });
 
-  it('snaps below all text to the last character', () => {
-    expect(snapToNearest(geo, LEFT_COLUMN_X, 200)).toBe(LEFT_COLUMN_CHARS + RIGHT_COLUMN_CHARS - 1);
+  it('follows the pointer in the last line of the nearest column below all text', () => {
+    expect(snapToNearest(geo, LEFT_COLUMN_X + 1, 200)).toBe(LEFT_FIRST.length + LEFT_SECOND.length);
+    expect(snapToNearest(geo, 590, 200)).toBe(LEFT_COLUMN_CHARS + RIGHT_COLUMN_CHARS - 1);
+  });
+
+  it('follows the pointer in the nearer line of a gap between lines', () => {
+    const x = LEFT_COLUMN_X + 2 * GLYPH_WIDTH + 1;
+
+    expect(snapToNearest(geo, x, LINE_HEIGHT + 3)).toBe(2);
+    expect(snapToNearest(geo, x, 20 - 3)).toBe(LEFT_FIRST.length + 2);
+  });
+
+  it('snaps to the start of the nearer line when the pointer is left of the text in a gap', () => {
+    expect(snapToNearest(geo, 0, 20 - 3)).toBe(LEFT_FIRST.length);
   });
 });
 
@@ -156,16 +170,14 @@ describe('snapToNearest on a row of side-by-side runs', () => {
     expect(snapToNearest(geo, x, firstRowY)).toBe(LABEL.length + VALUE.length - 1);
   });
 
-  it('keeps runs of one line together when only a word-sized gap separates them', () => {
+  it('follows the pointer across a word-sized gap within a line', () => {
     const gapped = buildGeometry([
       { text: 'Forste del av', x: LEFT_COLUMN_X, y: 0 },
       { text: 'samme linje', x: LEFT_COLUMN_X + 'Forste del av'.length * GLYPH_WIDTH + GLYPH_WIDTH, y: 0 },
     ]);
+    const gapStart = LEFT_COLUMN_X + 'Forste del av'.length * GLYPH_WIDTH;
 
-    // Both runs belong to the same line, so the pointer snaps to the end of the
-    // line rather than to the nearer run.
-    const x = LEFT_COLUMN_X + 'Forste del av'.length * GLYPH_WIDTH + 2;
-
-    expect(snapToNearest(gapped, x, firstRowY)).toBe('Forste del av'.length + 'samme linje'.length - 1);
+    expect(snapToNearest(gapped, gapStart + 1, firstRowY)).toBe('Forste del av'.length - 1);
+    expect(snapToNearest(gapped, gapStart + GLYPH_WIDTH - 1, firstRowY)).toBe('Forste del av'.length);
   });
 });

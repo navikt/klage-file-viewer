@@ -1,4 +1,5 @@
 import type { PdfPageGeometry, Rotation } from '@embedpdf/models';
+import type { TextSource } from '@/files/pdf/highlights/types';
 
 /** A selection range within a single page. */
 export interface PageSelectionRange {
@@ -29,6 +30,13 @@ export type PageGeometry = PdfPageGeometry;
  */
 export const GLYPH_FLAG_SPACE = 1 as const;
 export const GLYPH_FLAG_EMPTY = 2 as const;
+/**
+ * A trailing UTF-16 code unit of a multi-unit grapheme cluster (surrogate pair,
+ * combining mark). Only produced for OCR text and always combined with
+ * {@link GLYPH_FLAG_EMPTY}: the cluster's first glyph carries its box, and
+ * selections are widened so they never split a cluster.
+ */
+export const GLYPH_FLAG_CLUSTER = 4 as const;
 
 /** Check if a glyph flag has the given bit set. */
 export const hasGlyphFlag = (flags: number, flag: number): boolean => (flags & flag) !== 0;
@@ -62,6 +70,10 @@ export interface ScreenRun {
   italic: boolean | undefined;
   /** PostScript font name (e.g. "HOEPNL+Arial,Bold"). */
   fontName: string | undefined;
+  /** Whether the run is the PDF's own text or text recognised by OCR. */
+  source: TextSource;
+  /** Which way the run's line runs, when it differs from the page's `pageRotation`, e.g. OCR text in a sideways image. */
+  rotation?: Rotation;
 }
 
 /**
@@ -104,11 +116,13 @@ export interface ScreenPageGeometry {
    * boundaries (letters vs punctuation) instead of relying solely on glyph
    * flags (which only distinguish spaces and empty glyphs).
    *
-   * Fetched via `engine.getTextSlices` alongside the page geometry.
-   * May be `undefined` if text extraction failed or is still pending.
+   * Fetched via `engine.getTextSlices` alongside the page geometry, with any
+   * OCR text appended. May be `undefined` if text extraction failed or is
+   * still pending — the runs then hold only the page's own text.
    *
-   * Indexed in PDFium's native char order (reading order), matching the
-   * run `charStart` values — so a selection's char range slices it directly.
+   * Indexed in visual reading order, matching the run `charStart` values — so
+   * a selection's char range slices it directly. These in-memory indices are
+   * not PDFium's and never persist: stored highlights keep normalized rects.
    */
   pageText: string | undefined;
   /**

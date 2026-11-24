@@ -2,8 +2,8 @@ import { describe, expect, it } from 'bun:test';
 import { reflowSelection } from '@/files/pdf/selection/copy/reflow';
 import { repairSoftBreakGeometry } from '@/files/pdf/selection/copy/repair-soft-break-geometry';
 import { toMarkdown } from '@/files/pdf/selection/copy/serialize';
+import { reorderRunsVisually } from '@/files/pdf/selection/reorder-runs';
 import type { PageSelectionRange, ScreenPageGeometry, ScreenRun, ScreenRunGlyph } from '@/files/pdf/selection/types';
-import { reorderRunsVisually } from '@/files/pdf/selection/use-page-geometry';
 
 const ADVANCE = 6;
 const DEFAULT_FONT_SIZE = 10;
@@ -63,6 +63,7 @@ const buildNative = (specs: RunSpec[], lineBreak: 'gap' | 'glyph'): ScreenPageGe
       fontWeight: 400,
       italic: false,
       fontName: 'Test',
+      source: 'pdf',
     });
   });
 
@@ -158,6 +159,7 @@ describe('reorderRunsVisually + reflow', () => {
           fontWeight: 400,
           italic: false,
           fontName: 'Test',
+          source: 'pdf',
         },
         {
           rect: { x: 50, y: 20, width: second.length * ADVANCE, height: LINE_HEIGHT },
@@ -177,6 +179,7 @@ describe('reorderRunsVisually + reflow', () => {
           fontWeight: 400,
           italic: false,
           fontName: 'Test',
+          source: 'pdf',
         },
       ],
       pageText: first + second,

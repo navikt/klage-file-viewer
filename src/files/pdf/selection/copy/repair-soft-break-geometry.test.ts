@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { repairSoftBreakGeometry } from '@/files/pdf/selection/copy/repair-soft-break-geometry';
+import { reorderRunsVisually } from '@/files/pdf/selection/reorder-runs';
 import type { ScreenPageGeometry, ScreenRun } from '@/files/pdf/selection/types';
-import { reorderRunsVisually } from '@/files/pdf/selection/use-page-geometry';
 
 const ADVANCE = 6;
 const LINE_HEIGHT = 12;
@@ -47,6 +47,7 @@ const build = (specs: RunSpec[]): ScreenPageGeometry => {
       fontWeight: 400,
       italic: false,
       fontName: 'Test',
+      source: 'pdf',
     });
   }
 

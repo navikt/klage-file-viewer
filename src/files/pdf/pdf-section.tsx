@@ -1,7 +1,8 @@
 import type { DocumentNavigation } from '@/file-header/file-header';
 import type { ResolvedVariant } from '@/file-header/variant-types';
-import { LoadedPdfSection, type PdfSectionSearchInfo } from '@/files/pdf/loaded-pdf-section';
+import { LoadedPdfSection } from '@/files/pdf/loaded-pdf-section';
 import { PdfSectionPlaceholder } from '@/files/pdf/pdf-section-placeholder';
+import type { SearchableSection } from '@/files/pdf/search/search';
 import type { HighlightRect } from '@/files/pdf/search/types';
 import { FileSectionContainer } from '@/files/section-container';
 import type { FileEntry } from '@/types';
@@ -16,7 +17,7 @@ interface PdfSectionProps {
   /** Called when the section finishes loading its pages so the parent can track cumulative page counts. */
   onPageCountReady: (pageCount: number) => void;
   /** Called when the section's searchable state changes (engine/doc/rotations available or cleared). */
-  onSearchableReady?: (info: PdfSectionSearchInfo | null) => void;
+  onSearchableReady?: (section: SearchableSection | null) => void;
   /** Search highlights keyed by page number */
   highlightsByPage?: Map<number, HighlightRect[]>;
   currentMatchIndex?: number;

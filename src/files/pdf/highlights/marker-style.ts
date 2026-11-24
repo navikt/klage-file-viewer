@@ -26,6 +26,14 @@ const MARKER_CURSOR_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="24" he
 /** Marker mode for one document. `unavailable` while marker mode is on but the document cannot be highlighted. */
 export type DocumentMarkerMode = 'off' | 'on' | 'unavailable';
 
+export const getDocumentMarkerMode = (markerMode: boolean, highlightable: boolean): DocumentMarkerMode => {
+  if (!markerMode) {
+    return 'off';
+  }
+
+  return highlightable ? 'on' : 'unavailable';
+};
+
 /** Dims a document and blocks its text selection while marker mode is on but the document cannot be highlighted. */
 export const getMarkerUnavailableClassName = (unavailable: boolean): string =>
   unavailable ? 'cursor-not-allowed select-none opacity-40 transition-opacity' : 'transition-opacity';

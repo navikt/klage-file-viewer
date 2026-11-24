@@ -102,21 +102,21 @@ Pass configuration props directly to the component:
 
 ### `KlageFileViewer` props
 
-| Prop               | Type                                           | Required | Description                                                                                                                                                               |
-| ------------------ | ---------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `files`            | `FileEntry[]`                                  | Yes      | List of files to render in sequence.                                                                                                                                      |
-| `pdfiumWasmUrl`    | `string`                                       | No       | URL to the PDFium WASM binary. Defaults to the Nav CDN-hosted version.                                                                                                    |
-| `theme`            | `'light' \| 'dark'`                            | Yes      | Light or dark theme mode.                                                                                                                                                 |
-| `onClose`          | `() => void`                                   | No       | Shows a close button; called when clicked.                                                                                                                                |
-| `newTabUrl`        | `string \| null`                               | No       | Shows a link in the toolbar to open the document set in a new tab.                                                                                                        |
-| `className`        | `string`                                       | No       | Additional CSS class for the root element.                                                                                                                                |
-| `onFetchError`     | `(error: FetchErrorInfo) => void`              | No       | Called when a file fetch fails. See [`FetchErrorInfo`](#fetcherrorinfo).                                                                                                  |
-| `highlightStorage` | `HighlightStorage`                             | No       | Where marker highlights are stored. Marker highlighting is unavailable without it, or when no PDF file has a `highlightsId`. See [`HighlightStorage`](#highlightstorage). |
-| `errorComponent`   | `React.ComponentType<{ refresh: () => void }>` | No       | Component rendered inside the error alert.                                                                                                                                |
-| `commonPasswords`  | `string[]`                                     | No       | Common passwords to automatically try when a PDF is password-protected.                                                                                                   |
-| `standalone`       | `boolean`                                      | No       | Shows all fit options (fit-to-width, fit-to-page) when `true`. Defaults to `false`.                                                                                       |
-| `traceName`        | `string`                                       | No       | Name used as `component.instance` on OpenTelemetry spans. Useful for differentiating multiple viewer instances.                                                           |
-| `handleRef`        | `Ref<KlageFileViewerHandle>`                   | No       | Ref exposing `focus()`, `reloadFile()`, and `reloadAll()` methods to control the viewer.                                                                                  |
+| Prop               | Type                                           | Required | Description                                                                                                                                                                        |
+| ------------------ | ---------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `files`            | `FileEntry[]`                                  | Yes      | List of files to render in sequence.                                                                                                                                               |
+| `pdfiumWasmUrl`    | `string`                                       | No       | URL to the PDFium WASM binary. Defaults to the Nav CDN-hosted version.                                                                                                             |
+| `theme`            | `'light' \| 'dark'`                            | Yes      | Light or dark theme mode.                                                                                                                                                          |
+| `onClose`          | `() => void`                                   | No       | Shows a close button; called when clicked.                                                                                                                                         |
+| `newTabUrl`        | `string \| null`                               | No       | Shows a link in the toolbar to open the document set in a new tab.                                                                                                                 |
+| `className`        | `string`                                       | No       | Additional CSS class for the root element.                                                                                                                                         |
+| `onFetchError`     | `(error: FetchErrorInfo) => void`              | No       | Called when a file fetch fails. See [`FetchErrorInfo`](#fetcherrorinfo).                                                                                                           |
+| `highlightStorage` | `HighlightStorage`                             | No       | Where marker highlights are stored. Marker highlighting is unavailable without it, or when no PDF or image file has a `highlightsId`. See [`HighlightStorage`](#highlightstorage). |
+| `errorComponent`   | `React.ComponentType<{ refresh: () => void }>` | No       | Component rendered inside the error alert.                                                                                                                                         |
+| `commonPasswords`  | `string[]`                                     | No       | Common passwords to automatically try when a PDF is password-protected.                                                                                                            |
+| `standalone`       | `boolean`                                      | No       | Shows all fit options (fit-to-width, fit-to-page) when `true`. Defaults to `false`.                                                                                                |
+| `traceName`        | `string`                                       | No       | Name used as `component.instance` on OpenTelemetry spans. Useful for differentiating multiple viewer instances.                                                                    |
+| `handleRef`        | `Ref<KlageFileViewerHandle>`                   | No       | Ref exposing `focus()`, `reloadFile()`, and `reloadAll()` methods to control the viewer.                                                                                           |
 
 ### `FileEntry`
 
@@ -191,7 +191,7 @@ type FetchErrorInfo =
 
 ### `HighlightStorage`
 
-Stores marker highlights, e.g. in a backend. Without it, or when no PDF file has a `highlightsId`, the marker pen and the highlight list are hidden. Highlights are stored per document variant: the file's `highlightsId` and the variant format (`query.format`).
+Stores marker highlights, e.g. in a backend. Without it, or when no PDF or image file has a `highlightsId`, the marker pen and the highlight list are hidden. Highlights are stored per document variant: the file's `highlightsId` and the variant format (`query.format`).
 
 ```ts
 interface HighlightStorageDocument {
@@ -258,10 +258,10 @@ const highlightStorage = createHttpHighlightStorage({
 interface MarkerHighlight {
   id: string;
   pageIndex: number; // Zero-based.
-  source: 'pdf' | 'ocr'; // MarkerHighlightSource
+  source: 'pdf' | 'ocr' | 'mixed'; // MarkerHighlightSource. Mixed spans both the PDF's own text and OCR text.
   rects: MarkerHighlightRect[]; // One per visual line, as fractions (0–1) of the unrotated page.
   text: string;
-  blocks?: MarkerHighlightBlock[]; // The text reflowed into paragraphs, lists and headings. Missing for OCR.
+  blocks?: MarkerHighlightBlock[]; // The text reflowed into paragraphs, lists and headings. Missing for older highlights.
   createdAt: number; // Milliseconds since the epoch.
 }
 
@@ -330,9 +330,10 @@ The selected mode and custom scale value are persisted to `localStorage` and app
 - **Unsupported file types**: Unsupported file types are displayed with a download fallback.
 - **Zoom**: Ctrl/Cmd + scroll wheel, toolbar buttons, or keyboard shortcuts (Cmd+Plus / Cmd+Minus).
 - **Sizing options**: Toolbar buttons to fit height and reset to default size (125%). Fit-to-width and fit-to-page are available when `standalone` is `true`.
-- **Rotation**: Per-page rotation with localStorage persistence (PDF only).
-- **Search**: Ctrl/Cmd+F to search text across all PDF documents, with match highlighting and navigation.
-- **Marker highlights**: A toolbar toggle turns on the marker pen for PDF text and OCR text in scanned PDFs. While it is on, every finished text selection becomes a yellow highlight, clicking a highlight removes it, and Escape turns it off. Files that cannot be highlighted are dimmed and tagged "Kan ikke markeres". The "Markeringer" button lists highlights by document; clicking one scrolls to it, and each can be copied or removed. Requires [`highlightStorage`](#highlightstorage) and at least one PDF file with a `highlightsId`.
+- **Rotation**: Per-page rotation of PDFs and images, counter-clockwise, with localStorage persistence. Images and scanned PDF pages are turned automatically so their text is upright, unless the user has rotated them. Automatic rotation needs text recognition and can be turned off in the settings, persisted to localStorage.
+- **Search**: Ctrl/Cmd+F to search PDF text and OCR text in PDFs and images, with match highlighting and navigation.
+- **Text recognition (OCR)**: Text in images and in scanned parts of PDF pages is recognised in the background, visible pages first, so it can be selected, copied, searched and highlighted. Sideways and upside-down scans are detected and read in the right direction. On pages with PDF text, that text is painted out first, so only other text is read, and one selection can span both. Lines that look like noise, such as photos or stamps read the wrong way, are dropped. Each area of noise is read again on its own, so text turned other ways than the rest of the page, such as sideways stamps, is read in its own direction and replaces the noise it covers. Text recognition can be turned off in the settings, persisted to localStorage. The OCR tag in the file header shows whether recognition is in progress, found text, found no text, failed or is turned off. Hovering it marks the words from OCR in green, yellow or red by how confident the recognition is.
+- **Marker highlights**: A toolbar toggle turns on the marker pen for PDF text and OCR text in PDFs and images. While it is on, every finished text selection becomes a yellow highlight, clicking a highlight removes it, and Escape turns it off. Files that cannot be highlighted are dimmed and tagged "Kan ikke markeres". The "Markeringer" button lists highlights by document; clicking one scrolls to it, and each can be copied or removed. Requires [`highlightStorage`](#highlightstorage) and at least one PDF or image file with a `highlightsId`.
 - **Lazy loading**: Sections load progressively as the user scrolls.
 - **Page virtualization**: PDF pages outside the viewport are replaced with lightweight placeholders to free canvas memory. Pages within one viewport-height above and below the visible area are pre-rendered for smooth scrolling.
 - **Multi-document**: Render multiple files in sequence with a document counter.
@@ -343,7 +344,7 @@ The selected mode and custom scale value are persisted to `localStorage` and app
 - **Keyboard navigation**: Cmd/Ctrl+Arrow Up/Down to navigate between pages; Cmd/Ctrl+Shift+Arrow Up/Down to navigate between documents.
 - **Dark mode**: Color inversion setting for PDFs in dark mode, persisted to localStorage.
 - **Smooth scrolling**: Configurable animated scrolling when navigating between pages and documents, persisted to localStorage.
-- **Settings**: Toolbar settings modal (gear icon) to toggle color inversion, smooth scrolling, and configure initial scale mode (fit-to-screen, fit-to-height, fit-to-width, custom, or default) for files opened in a new tab.
+- **Settings**: Toolbar settings modal (gear icon) to toggle color inversion, smooth scrolling, anti-aliasing, text recognition (OCR) and automatic rotation, and configure initial scale mode (fit-to-screen, fit-to-height, fit-to-width, custom, or default) for files opened in a new tab.
 - **Error handling**: Configurable error UI with reload and custom actions.
 
 ## Development

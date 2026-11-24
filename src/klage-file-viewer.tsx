@@ -5,9 +5,8 @@ import type { DocumentNavigation } from '@/file-header/file-header';
 import { FileSection } from '@/file-section';
 import { HighlightStoreProvider } from '@/files/pdf/highlights/highlight-store';
 import { isHighlightableFile } from '@/files/pdf/highlights/highlightable-file';
-import type { PdfSectionSearchInfo } from '@/files/pdf/loaded-pdf-section';
 import { PdfEngineProvider } from '@/files/pdf/pdf-engine-context';
-import type { SearchableDocument } from '@/files/pdf/search/search';
+import type { SearchableDocument, SearchableSection } from '@/files/pdf/search/search';
 import type { HighlightRect, PageHighlights } from '@/files/pdf/search/types';
 import { useInitialScale } from '@/hooks/use-initial-scale';
 import { useKeyboardShortcuts } from '@/hooks/use-keyboard-shortcuts';
@@ -196,7 +195,7 @@ const KlageFileViewerInner = ({
     reloadAll,
   }));
 
-  const [pdfSearchInfoMap, setPdfSearchInfoMap] = useState<Map<number, PdfSectionSearchInfo>>(() => new Map());
+  const [searchableSections, setSearchableSections] = useState<Map<number, SearchableSection>>(() => new Map());
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const { loadedSectionCount, sectionPageCounts, handlePageCountReady, loadSection } = useLazyLoading({
@@ -255,12 +254,12 @@ const KlageFileViewerInner = ({
     const docs: SearchableDocument[] = [];
 
     // Build sorted list of section indices that have search info
-    const sortedIndices = Array.from(pdfSearchInfoMap.keys()).sort((a, b) => a - b);
+    const sortedIndices = Array.from(searchableSections.keys()).sort((a, b) => a - b);
 
     for (const sectionIndex of sortedIndices) {
-      const info = pdfSearchInfoMap.get(sectionIndex);
+      const section = searchableSections.get(sectionIndex);
 
-      if (info === undefined) {
+      if (section === undefined) {
         continue;
       }
 
@@ -271,17 +270,11 @@ const KlageFileViewerInner = ({
         pageNumberOffset += sectionPageCounts.get(i) ?? 0;
       }
 
-      docs.push({
-        engine: info.engine,
-        doc: info.doc,
-        pageNumberOffset,
-        scale,
-        rotations: info.rotations,
-      });
+      docs.push({ ...section, pageNumberOffset });
     }
 
     return docs;
-  }, [pdfSearchInfoMap, sectionPageCounts, scale]);
+  }, [searchableSections, sectionPageCounts]);
 
   const sectionPageOffsets = useMemo(() => {
     const offsets: number[] = [];
@@ -322,14 +315,14 @@ const KlageFileViewerInner = ({
 
   const searchableReadyCallbacks = useMemo(
     () =>
-      files.map((_file, index) => (info: PdfSectionSearchInfo | null) => {
-        setPdfSearchInfoMap((prev) => {
+      files.map((_file, index) => (section: SearchableSection | null) => {
+        setSearchableSections((prev) => {
           const next = new Map(prev);
 
-          if (info === null) {
+          if (section === null) {
             next.delete(index);
           } else {
-            next.set(index, info);
+            next.set(index, section);
           }
 
           return next;

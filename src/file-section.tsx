@@ -7,8 +7,8 @@ import { ImageSection } from '@/files/image/image-section';
 import { JsonSection } from '@/files/json/json-section';
 import { isHighlightableType } from '@/files/pdf/highlights/highlightable-file';
 import { useRegisterHighlightDocument } from '@/files/pdf/highlights/use-highlight-documents';
-import type { PdfSectionSearchInfo } from '@/files/pdf/loaded-pdf-section';
 import { PdfSection } from '@/files/pdf/pdf-section';
+import type { SearchableSection } from '@/files/pdf/search/search';
 import type { HighlightRect } from '@/files/pdf/search/types';
 import { UnsupportedSection } from '@/files/unsupported/unsupported-section';
 import { useVariantFormat } from '@/hooks/use-variant-format';
@@ -25,8 +25,8 @@ interface FileSectionProps {
   shouldLoad: boolean;
   /** Called when the section finishes loading its pages so the parent can track cumulative page counts. */
   onPageCountReady: (pageCount: number) => void;
-  /** Called when a PDF section's searchable state changes (engine/doc/rotations available or cleared). */
-  onSearchableReady?: (info: PdfSectionSearchInfo | null) => void;
+  /** Called when the section's searchable text changes (PDF text or OCR words available or cleared). */
+  onSearchableReady?: (section: SearchableSection | null) => void;
   /** Search highlights keyed by page number */
   highlightsByPage?: Map<number, HighlightRect[]>;
   currentMatchIndex?: number;
@@ -144,6 +144,9 @@ const FileSectionContent = ({
           scale={scale}
           shouldLoad={shouldLoad}
           onPageCountReady={onPageCountReady}
+          onSearchableReady={onSearchableReady}
+          highlights={highlightsByPage?.get(1)}
+          currentMatchIndex={currentMatchIndex}
           documentNavigation={documentNavigation}
         />
       );

@@ -8,7 +8,11 @@ export interface NormalizedRect {
   height: number;
 }
 
-export type HighlightSource = 'pdf' | 'ocr';
+/** Where text on a page comes from: the PDF itself, or recognised by OCR. */
+export type TextSource = 'pdf' | 'ocr';
+
+/** Where a highlight's text comes from. `mixed` spans both the PDF's own text and OCR text. */
+export type HighlightSource = TextSource | 'mixed';
 
 /**
  * A persisted "yellow marker" highlight.
@@ -27,7 +31,7 @@ export interface StoredHighlight {
   text: string;
   /**
    * The text reflowed into paragraphs, lists and headings when it was highlighted,
-   * so it can be copied like a normal selection. Missing for OCR and older highlights.
+   * so it can be copied like a normal selection. Missing for older highlights.
    */
   blocks?: ReflowBlock[];
   createdAt: number;

@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { useFileViewerConfig } from '@/context';
 import type { HighlightRect } from '@/files/pdf/search/types';
+import { toPercentRectStyle } from '@/lib/percent-rect-style';
 
 interface HighlightLayerProps {
   highlights: HighlightRect[];
@@ -17,9 +18,11 @@ export const HighlightLayer = ({ highlights, currentMatchIndex }: HighlightLayer
       className="pdf-highlight-layer pointer-events-none absolute top-0 left-0 h-full w-full select-none"
       style={{ zIndex: 1 }}
     >
-      {highlights.map((highlight) => (
+      {highlights.map((highlight, index) => (
         <Highlight
-          key={highlight.matchIndex}
+          // Keyed by position, so highlights are not remounted (and scrolled to) when earlier matches are found.
+          // biome-ignore lint/suspicious/noArrayIndexKey: The position is the identity.
+          key={index}
           highlight={highlight}
           isCurrent={highlight.matchIndex === currentMatchIndex}
         />
@@ -51,10 +54,7 @@ const Highlight = ({ highlight, isCurrent }: HighlightProps) => {
       data-match-index={highlight.matchIndex}
       className="absolute rounded-sm"
       style={{
-        top: highlight.top,
-        left: highlight.left,
-        width: highlight.width,
-        height: highlight.height,
+        ...toPercentRectStyle(highlight),
         // Orange, so search matches are not confused with yellow marker highlights or blue selection.
         backgroundColor: isCurrent ? 'rgba(255, 120, 0, 0.6)' : 'rgba(255, 165, 0, 0.35)',
         outline: isCurrent ? '1px solid rgb(230, 90, 0)' : 'none',

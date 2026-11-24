@@ -9,7 +9,7 @@ interface SelectionOverlayProps {
   geometry: ScreenPageGeometry | null;
   selectionRange: PageSelectionRange | null;
   pageIndex: number;
-  onMouseDown: (pageIndex: number, charIndex: number, detail: number) => void;
+  onMouseDown: (pageIndex: number, charIndex: number, detail: number, extend: boolean) => void;
   isSelecting: boolean;
   rotation: Rotation;
   baseWidth: number;
@@ -102,7 +102,7 @@ export const SelectionOverlay = ({
 
       const charIndex = selectionHitTest(e.clientX, e.clientY);
 
-      onMouseDown(pageIndex, charIndex, e.detail);
+      onMouseDown(pageIndex, charIndex, e.detail, e.shiftKey);
     },
     [selectionHitTest, pageIndex, onMouseDown, markerMode],
   );

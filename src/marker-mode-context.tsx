@@ -1,7 +1,6 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useHighlightingEnabled } from '@/files/pdf/highlights/highlight-store';
 import { useHighlightStatus } from '@/files/pdf/highlights/use-highlight-documents';
-import { type RegisterOcrMarkerDocument, useOcrMarkerCapture } from '@/files/pdf/highlights/use-ocr-marker-capture';
 
 interface MarkerModeContextValue {
   /** When `true`, every finished text selection becomes a persisted highlight. */
@@ -9,7 +8,6 @@ interface MarkerModeContextValue {
   markerModeDisabled: boolean;
   toggleMarkerMode: () => void;
   exitMarkerMode: () => void;
-  registerOcrDocument: RegisterOcrMarkerDocument;
 }
 
 const MarkerModeContext = createContext<MarkerModeContextValue>({
@@ -17,7 +15,6 @@ const MarkerModeContext = createContext<MarkerModeContextValue>({
   markerModeDisabled: true,
   toggleMarkerMode: () => undefined,
   exitMarkerMode: () => undefined,
-  registerOcrDocument: () => () => undefined,
 });
 
 export const useMarkerMode = (): MarkerModeContextValue => useContext(MarkerModeContext);
@@ -32,7 +29,6 @@ export const MarkerModeProvider = ({ children }: { children: ReactNode }) => {
   const markerModeDisabled = !enabled || !isReady;
   const [markerModeSetting, setMarkerMode] = useState(false);
   const markerMode = !markerModeDisabled && markerModeSetting;
-  const registerOcrDocument = useOcrMarkerCapture(markerMode);
 
   useEffect(() => {
     if (markerModeDisabled) {
@@ -49,8 +45,8 @@ export const MarkerModeProvider = ({ children }: { children: ReactNode }) => {
   }, []);
 
   const value = useMemo(
-    () => ({ markerMode, markerModeDisabled, toggleMarkerMode, exitMarkerMode, registerOcrDocument }),
-    [markerMode, markerModeDisabled, toggleMarkerMode, exitMarkerMode, registerOcrDocument],
+    () => ({ markerMode, markerModeDisabled, toggleMarkerMode, exitMarkerMode }),
+    [markerMode, markerModeDisabled, toggleMarkerMode, exitMarkerMode],
   );
 
   return <MarkerModeContext.Provider value={value}>{children}</MarkerModeContext.Provider>;

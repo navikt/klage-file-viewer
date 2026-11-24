@@ -1,7 +1,7 @@
 import type { FileEntry, FileType, FileVariants } from '@/types';
 
 /** File types with text that can be highlighted. */
-const HIGHLIGHTABLE_TYPES: ReadonlySet<FileType> = new Set(['PDF']);
+const HIGHLIGHTABLE_TYPES: ReadonlySet<FileType> = new Set(['PDF', 'JPEG', 'PNG', 'TIFF']);
 
 export const isHighlightableType = (filtype: FileType): boolean => HIGHLIGHTABLE_TYPES.has(filtype);
 

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { JSDOM } from 'jsdom';
-import { act, useEffect } from 'react';
+import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { FileViewerProvider } from '@/context';
 import { FileSection } from '@/file-section';
@@ -17,12 +17,10 @@ import type {
   HighlightStorageDocumentHighlights,
   HighlightStorageListeners,
 } from '@/files/pdf/highlights/storage-contract';
-import type { NewHighlight, StoredHighlight } from '@/files/pdf/highlights/types';
+import type { StoredHighlight } from '@/files/pdf/highlights/types';
 import { useHighlightDocuments, useRegisterHighlightDocument } from '@/files/pdf/highlights/use-highlight-documents';
-import type { OcrMarkerDocument } from '@/files/pdf/highlights/use-ocr-marker-capture';
 import { usePersistedHighlights } from '@/files/pdf/highlights/use-persisted-highlights';
-import type { OcrWord } from '@/files/pdf/ocr/use-ocr-page';
-import { MarkerModeProvider, useMarkerMode } from '@/marker-mode-context';
+import { MarkerModeProvider } from '@/marker-mode-context';
 import { HighlightsPanel } from '@/toolbar/highlights-panel';
 import { MarkerModeToggle } from '@/toolbar/marker-mode-toggle';
 import type { FileEntry } from '@/types';
@@ -234,7 +232,7 @@ describe('files that cannot be highlighted', () => {
       expect(getUnsupportedContent(window.document).className).not.toContain('opacity-40');
 
       await act(async () => getMarkerButton(window.document).click());
-      expect(getUnavailableHeaders(window.document)).toEqual([false, true, true, true]);
+      expect(getUnavailableHeaders(window.document)).toEqual([false, true, false, true]);
       expect(getUnsupportedContent(window.document).className).toContain('opacity-40');
 
       await act(async () => getMarkerButton(window.document).click());
@@ -243,33 +241,7 @@ describe('files that cannot be highlighted', () => {
   });
 });
 
-describe('viewer OCR marker capture', () => {
-  it('captures every selected page and document before clearing the selection once', async () => {
-    await withDom(async (dom, root) => {
-      const first = createOcrDocument(dom, ['Alpha', 'Bravo']);
-      const second = createOcrDocument(dom, ['Charlie']);
-      const listen = spyOn(dom.window.Document.prototype, 'addEventListener');
-      await renderCaptureViewer(root, [first.registration, second.registration]);
-      await toggleMarkerMode(dom.window.document);
-
-      const selection = selectText(dom, first.firstText, second.lastText);
-      const clear = spyOn(selection, 'removeAllRanges');
-      releaseMouse(dom);
-
-      expect(first.registration.addHighlights).toHaveBeenCalledTimes(1);
-      expect(first.registration.addHighlights).toHaveBeenCalledWith([
-        expect.objectContaining({ pageIndex: 0, text: 'Alpha' }),
-        expect.objectContaining({ pageIndex: 1, text: 'Bravo' }),
-      ]);
-      expect(second.registration.addHighlights).toHaveBeenCalledWith([
-        expect.objectContaining({ pageIndex: 0, text: 'Charlie' }),
-      ]);
-      expect(clear).toHaveBeenCalledTimes(1);
-      expect(selection.rangeCount).toBe(0);
-      expect(listen.mock.calls.filter(([type]) => type === 'mouseup')).toHaveLength(1);
-    });
-  });
-
+describe('marker mode', () => {
   describe('highlight list loading feedback', () => {
     it('keeps the list button usable while loading, then shows the loaded empty state', async () => {
       await withDom(async ({ window }, root) => {
@@ -343,43 +315,12 @@ describe('viewer OCR marker capture', () => {
     });
   });
 
-  it('leaves selections alone when marker mode is off or the release is not a left click', async () => {
-    await withDom(async (dom, root) => {
-      const ocr = createOcrDocument(dom, ['Alpha']);
-      await renderCaptureViewer(root, [ocr.registration]);
-      const selection = selectText(dom, ocr.firstText, ocr.lastText);
-
-      releaseMouse(dom);
-      expect(ocr.registration.addHighlights).not.toHaveBeenCalled();
-      expect(selection.toString()).toBe('Alpha');
-
-      await toggleMarkerMode(dom.window.document);
-      releaseMouse(dom, 2);
-      expect(ocr.registration.addHighlights).not.toHaveBeenCalled();
-      expect(selection.toString()).toBe('Alpha');
-
-      releaseMouse(dom);
-      expect(ocr.registration.addHighlights).toHaveBeenCalledTimes(1);
-
-      await toggleMarkerMode(dom.window.document);
-      selectText(dom, ocr.firstText, ocr.lastText);
-      releaseMouse(dom);
-      expect(ocr.registration.addHighlights).toHaveBeenCalledTimes(1);
-      expect(selection.toString()).toBe('Alpha');
-    });
-  });
-
   it('keeps marker mode off without highlight storage', async () => {
-    await withDom(async (dom, root) => {
-      const ocr = createOcrDocument(dom, ['Alpha']);
-      await renderCaptureViewer(root, [ocr.registration], null);
-      await toggleMarkerMode(dom.window.document);
+    await withDom(async ({ window }, root) => {
+      await renderMarkerViewer(root, null);
+      await toggleMarkerMode(window.document);
 
-      const selection = selectText(dom, ocr.firstText, ocr.lastText);
-      releaseMouse(dom);
-
-      expect(ocr.registration.addHighlights).not.toHaveBeenCalled();
-      expect(selection.toString()).toBe('Alpha');
+      expect(getMarkerButton(window.document).getAttribute('aria-pressed')).toBe('false');
     });
   });
 
@@ -433,35 +374,6 @@ describe('viewer OCR marker capture', () => {
       expect(button.disabled).toBe(false);
       expect(button.getAttribute('aria-pressed')).toBe('true');
       await act(async () => gate.resolve({ added: [], removedIds: [] }));
-    });
-  });
-
-  it('unregisters documents and removes the listener when the viewer unmounts', async () => {
-    await withDom(async (dom, root) => {
-      const first = createOcrDocument(dom, ['Alpha']);
-      const second = createOcrDocument(dom, ['Bravo']);
-      const listen = spyOn(dom.window.Document.prototype, 'addEventListener');
-      const storage = createMemoryStorage([]);
-      await renderCaptureViewer(root, [first.registration, second.registration], storage);
-      await toggleMarkerMode(dom.window.document);
-      await renderCaptureViewer(root, [second.registration], storage);
-
-      const selection = selectText(dom, first.firstText, first.lastText);
-      releaseMouse(dom);
-      expect(first.registration.addHighlights).not.toHaveBeenCalled();
-      expect(second.registration.addHighlights).not.toHaveBeenCalled();
-      expect(selection.toString()).toBe('Alpha');
-
-      selectText(dom, second.firstText, second.lastText);
-      releaseMouse(dom);
-      expect(second.registration.addHighlights).toHaveBeenCalledTimes(1);
-      expect(listen.mock.calls.filter(([type]) => type === 'mouseup')).toHaveLength(1);
-
-      await act(async () => root.render(null));
-      selectText(dom, second.firstText, second.lastText);
-      releaseMouse(dom);
-      expect(second.registration.addHighlights).toHaveBeenCalledTimes(1);
-      expect(selection.toString()).toBe('Bravo');
     });
   });
 });
@@ -609,39 +521,20 @@ const HighlightEditor = ({ name }: { name: string }) => {
   );
 };
 
-const CaptureDocuments = ({ documents }: { documents: OcrMarkerDocument[] }) => {
-  const { registerOcrDocument } = useMarkerMode();
-  useRegisterHighlightDocument(0, 'OCR document', {
-    id: '/capture.pdf',
-    format: undefined,
-    hasAccess: documents.length > 0,
-  });
-
-  useEffect(() => {
-    const unregister = documents.map(registerOcrDocument);
-
-    return () => {
-      for (const remove of unregister) {
-        remove();
-      }
-    };
-  }, [documents, registerOcrDocument]);
+const MarkerDocument = () => {
+  useRegisterHighlightDocument(0, 'Document', { id: '/document.pdf', format: undefined, hasAccess: true });
 
   return <MarkerModeToggle />;
 };
 
 /** Pass `null` to render the viewer without highlight storage. */
-const renderCaptureViewer = async (
-  root: Root,
-  documents: OcrMarkerDocument[],
-  storage: HighlightStorage | null = createMemoryStorage([]),
-) => {
+const renderMarkerViewer = async (root: Root, storage: HighlightStorage | null) => {
   await act(async () => {
     root.render(
       <FileViewerProvider theme="light" highlightStorage={storage === null ? undefined : storage}>
         <HighlightStoreProvider highlightable>
           <MarkerModeProvider>
-            <CaptureDocuments documents={documents} />
+            <MarkerDocument />
           </MarkerModeProvider>
         </HighlightStoreProvider>
       </FileViewerProvider>,
@@ -778,67 +671,6 @@ const createStoredHighlight = (id: string, text: string = id): StoredHighlight =
   text,
   createdAt: 0,
 });
-
-const createOcrDocument = (dom: JSDOM, texts: [string, ...string[]]) => {
-  const { document } = dom.window;
-  const pageElements = new Map<number, HTMLElement>();
-  const words = new Map<number, OcrWord[]>();
-  const nodes = texts.map((text, pageIndex) => {
-    const page = document.createElement('div');
-    const layer = document.createElement('div');
-    const span = document.createElement('span');
-    const node = document.createTextNode(text);
-    layer.setAttribute('data-ocr-page-index', pageIndex.toString(10));
-    span.setAttribute('data-ocr-word-index', '0');
-    span.append(node, document.createTextNode('\n'));
-    layer.append(span);
-    page.append(layer);
-    document.body.append(page);
-    pageElements.set(pageIndex + 1, page);
-    words.set(pageIndex, [
-      { text, x: 0.1, y: 0.1, width: 0.2, height: 0.02, lineY: 0.1, lineHeight: 0.02, endOfLine: true, confidence: 90 },
-    ]);
-
-    return node;
-  });
-  const firstText = nodes[0];
-  const lastText = nodes.at(-1);
-
-  if (firstText === undefined || lastText === undefined) {
-    throw new Error('Missing OCR text');
-  }
-
-  return {
-    registration: {
-      pageElementsRef: { current: pageElements },
-      ocrWordsRegistry: { current: words },
-      addHighlights: mock((_highlights: NewHighlight[]) => undefined),
-    },
-    firstText,
-    lastText,
-  };
-};
-
-const selectText = (dom: JSDOM, start: Text, end: Text): Selection => {
-  const selection = dom.window.getSelection();
-
-  if (selection === null) {
-    throw new Error('Missing native selection');
-  }
-
-  const range = dom.window.document.createRange();
-  range.setStart(start, 0);
-  range.setEnd(end, end.length);
-  selection.removeAllRanges();
-  selection.addRange(range);
-
-  return selection;
-};
-
-const releaseMouse = (dom: JSDOM, button = 0) => {
-  // Dispatch outside the React root, like releasing a drag outside the viewer.
-  dom.window.document.body.dispatchEvent(new dom.window.MouseEvent('mouseup', { button, bubbles: true }));
-};
 
 const withDom = async (run: (dom: JSDOM, root: Root) => Promise<void>) => {
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost', pretendToBeVisual: true });

@@ -1,5 +1,6 @@
 import { getMarkerPalette } from '@/files/pdf/highlights/marker-style';
 import type { StoredHighlight } from '@/files/pdf/highlights/types';
+import { toPercentRectStyle } from '@/lib/percent-rect-style';
 
 interface MarkerHighlightLayerProps {
   highlights: StoredHighlight[];
@@ -40,10 +41,7 @@ export const MarkerHighlightLayer = ({ highlights, hoveredHighlightId, inverted 
             data-klage-file-viewer-marker-highlight={highlight.id}
             className="absolute rounded-xs"
             style={{
-              left: toPercent(rect.x),
-              top: toPercent(rect.y),
-              width: toPercent(rect.width),
-              height: toPercent(rect.height),
+              ...toPercentRectStyle(rect),
               backgroundColor: highlight.id === hoveredHighlightId ? palette.hover : palette.color,
             }}
           />
@@ -52,5 +50,3 @@ export const MarkerHighlightLayer = ({ highlights, hoveredHighlightId, inverted 
     </div>
   );
 };
-
-const toPercent = (fraction: number): string => `${(fraction * 100).toString(10)}%`;
