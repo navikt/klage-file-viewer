@@ -148,9 +148,9 @@ const handleRequest = async (req: Request): Promise<Response> => {
 
   // Static files from dist dir
   if (pathname !== '/') {
-    const filePath = resolve(DIST_DIR, `.${pathname}`);
-
     try {
+      const filePath = resolve(DIST_DIR, `.${decodeURIComponent(pathname)}`);
+
       if (statSync(filePath).isFile()) {
         return new Response(Bun.file(filePath));
       }
