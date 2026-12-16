@@ -18,10 +18,7 @@ export enum KlageFileViewerFitMode {
 }
 
 type StoredScale =
-  | number
-  | KlageFileViewerFitMode.PAGE_FIT
-  | KlageFileViewerFitMode.PAGE_WIDTH
-  | KlageFileViewerFitMode.PAGE_HEIGHT;
+  number | KlageFileViewerFitMode.PAGE_FIT | KlageFileViewerFitMode.PAGE_WIDTH | KlageFileViewerFitMode.PAGE_HEIGHT;
 
 const FIT_MODES_REQUIRING_COMPUTATION = new Set([
   KlageFileViewerFitMode.PAGE_FIT,

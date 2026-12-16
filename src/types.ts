@@ -14,10 +14,7 @@ export interface FileVariant {
 }
 
 export type FileVariants =
-  | FileVariant
-  | [FileVariant, FileVariant]
-  | [FileVariant, FileVariant, FileVariant]
-  | FileType;
+  FileVariant | [FileVariant, FileVariant] | [FileVariant, FileVariant, FileVariant] | FileType;
 
 export interface FileEntry {
   variants: FileVariants;
